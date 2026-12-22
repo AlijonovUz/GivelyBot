@@ -269,7 +269,7 @@ function adsPane() {
 
   function draw(saved) {
     let { enabled } = saved;
-    const text = el('textarea', { maxlength: 200, required: true, value: saved.text, placeholder: "Masalan: Chatly bilan do'koningizni avtomatlashtiring" });
+    const text = el('textarea', { maxlength: 200, required: true, value: saved.text });
     const url = el('input', { maxlength: 300, autocapitalize: 'none', value: saved.buttonUrl, placeholder: '@kanal yoki https://sayt.uz' });
     const label = el('input', { maxlength: 30, value: saved.buttonText, placeholder: 'Batafsil' });
     const preview = el('div', {});
