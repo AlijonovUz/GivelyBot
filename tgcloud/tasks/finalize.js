@@ -32,6 +32,7 @@ export default async function (input) {
 
   const winners = (await getTop(contest.id, contest.winners_count)).map((u, i) => ({
     place: i + 1,
+    key: u.key,
     userId: u.user_id,
     name: u.first_name,
     username: u.username,

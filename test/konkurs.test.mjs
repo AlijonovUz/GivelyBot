@@ -7,9 +7,11 @@ import onCallback from '../tgcloud/handlers/callback_query.js';
 import onChatMember from '../tgcloud/handlers/chat_member.js';
 import onMyChatMember from '../tgcloud/handlers/my_chat_member.js';
 import state from '../tgcloud/endpoints/state.js';
+import photos from '../tgcloud/endpoints/photos.js';
 import admin from '../tgcloud/endpoints/admin.js';
 import tick from '../tgcloud/tasks/tick.js';
 import finalize from '../tgcloud/tasks/finalize.js';
+import { toBase64 } from '../tgcloud/lib/photo.js';
 import { formatTime, parseLocalTime } from '../tgcloud/lib/util.js';
 
 const CH = -1001;
@@ -255,4 +257,27 @@ test('tugmalar va reyting xabari', async () => {
   assert.match(tg.sent.at(-1).text, /ref_10/);
   await press(10, 'top');
   assert.match(tg.sent.at(-1).text, /TOP 10/);
+});
+
+test('profil rasmlari: TOP 3, rasmi yo\'q odam, xato va yakundan keyin', async () => {
+  tg.photos.clear();
+  await begin();
+  for (const id of [10, 20]) { await start(id); await member(CH, id, 'member'); }
+  await invite(10, 11); await invite(10, 12); await invite(20, 21);
+  for (const n of [1, 2, 3, 4, 256]) {
+    const b = Uint8Array.from({ length: n }, (_, i) => i);
+    assert.equal(toBase64(b), Buffer.from(b).toString('base64'));
+  }
+  tg.photos.set(10, Uint8Array.from([255, 216, 255]));
+  tg.fail = (m) => (m === 'getUserProfilePhotos' ? new BotApiError(429, 'Too Many Requests') : null);
+  assert.deepEqual((await photos()).map((p) => p.photo), [null, null]);
+  tg.fail = null;
+  const got = await photos();
+  assert.deepEqual(got.map((p) => p.photo), ['data:image/jpeg;base64,/9j/', null]);
+  assert.deepEqual(got.map((p) => p.key), (await app(10)).top.map((u) => u.key));
+  assert.deepEqual((await call(1, 'photos', { ids: [10, 20, 'x'] })).map((p) => p.key), [10, 20]);
+  await assert.rejects(call(2, 'photos', { ids: [10] }), /Ruxsat/);
+  clock = parseLocalTime('2027-01-02T10:00');
+  await tick(); await drain();
+  assert.deepEqual((await photos()).map((p) => p.key), (await app(10)).last.winners.map((w) => w.key));
 });

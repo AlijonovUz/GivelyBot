@@ -40,7 +40,7 @@ export const db = {
 export class BotApiError extends Error {
   constructor(code, description, parameters) { super(description); Object.assign(this, { code, description, parameters }); }
 }
-export const tg = { members: new Map(), sent: [], fail: null, chats: new Map() };
+export const tg = { members: new Map(), sent: [], fail: null, chats: new Map(), photos: new Map() };
 export const setMember = (chatId, userId, status) => tg.members.set(`${chatId}:${userId}`, status);
 const methods = {
   getMe: () => ({ id: 999, username: 'konkurs_test_bot' }),
@@ -53,6 +53,11 @@ const methods = {
     if (user_id === 999) return tg.chats.get(chat_id).bot;
     return { status: tg.members.get(`${chat_id}:${user_id}`) ?? 'left' };
   },
+  getUserProfilePhotos: ({ user_id }) => {
+    const n = tg.photos.has(user_id) ? 1 : 0;
+    return { total_count: n, photos: n ? [[{ file_id: `f${user_id}` }, { file_id: 'katta' }]] : [] };
+  },
+  getFileContent: (id) => tg.photos.get(Number(id.slice(1))),
   createChatInviteLink: () => ({ invite_link: 'https://t.me/+private' }),
 };
 export const api = new Proxy({}, {

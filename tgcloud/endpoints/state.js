@@ -17,7 +17,7 @@ const contestView = (c) => c && {
   endsAt: c.ends_at,
   status: c.status,
   prizes: c.prizes,
-  winners: c.winners?.map((w) => ({ place: w.place, name: w.name, score: w.score, prize: w.prize })) ?? null,
+  winners: c.winners?.map((w) => ({ key: w.key, place: w.place, name: w.name, score: w.score, prize: w.prize })) ?? null,
 };
 
 export default async function (input, ctx) {
@@ -55,6 +55,6 @@ export default async function (input, ctx) {
     channels: me.verified ? [] : missing.map((c) => ({ title: c.title, url: c.url })),
     link: me.verified ? await refLink(user.id) : null,
     me: { score: me.score, rank: await getRank(me), banned: me.banned === 1 },
-    top: top.map((u) => ({ name: u.first_name, score: u.score, me: u.user_id === user.id })),
+    top: top.map((u) => ({ key: u.key, name: u.first_name, score: u.score, me: u.user_id === user.id })),
   };
 }

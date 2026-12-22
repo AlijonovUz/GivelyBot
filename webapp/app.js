@@ -1,4 +1,6 @@
-import { action, call, el, openTelegram, placeBadge, showTime, tg, toast } from './lib.js';
+import {
+  action, applyTheme, badge, call, el, face, icon, loadPhotos, openTelegram, showTime, tg, tile, toast,
+} from './lib.js';
 import { showAdmin } from './admin.js';
 
 const home = document.getElementById('home');
@@ -7,123 +9,248 @@ const tabs = document.getElementById('tabs');
 
 let clockSkew = 0; // server vaqti - telefon vaqti
 let clockTarget = null;
+let showAll = false; // TOP 10 to'liq ochilganmi
+let last = null; // oxirgi holat
 
 const serverNow = () => Math.floor(Date.now() / 1000) + clockSkew;
+const pad = (n) => String(n).padStart(2, '0');
 
-// ---------- Qismlar ----------
+// ---------- Vaqt ----------
 
-function clockCard(label, target) {
+function chipClock(target) {
+  clockTarget = target;
+  return el('span', { class: 'chip', id: 'clock' });
+}
+
+function bigClock(target) {
   clockTarget = target;
   const cell = (id, name) => el('div', {}, el('b', { id: `c-${id}` }, '0'), el('span', {}, name));
-  return el('section', { class: 'card' },
-    el('h2', {}, label),
-    el('div', { class: 'clock' }, cell('d', 'kun'), cell('h', 'soat'), cell('m', 'daqiqa'), cell('s', 'soniya')));
+  return el('div', { class: 'count' }, cell('d', 'kun'), cell('h', 'soat'), cell('m', 'daqiqa'), cell('s', 'soniya'));
 }
 
 function drawClock() {
-  if (clockTarget === null || !document.getElementById('c-d')) return;
+  if (clockTarget === null) return;
   const left = Math.max(0, clockTarget - serverNow());
-  const parts = { d: left / 86400, h: (left / 3600) % 24, m: (left / 60) % 60, s: left % 60 };
-  for (const [id, value] of Object.entries(parts)) {
-    document.getElementById(`c-${id}`).textContent = Math.floor(value);
+  const t = { d: Math.floor(left / 86400), h: Math.floor(left / 3600) % 24, m: Math.floor(left / 60) % 60, s: left % 60 };
+  const chip = document.getElementById('clock');
+  if (chip) chip.textContent = t.d ? `${t.d} kun ${pad(t.h)}:${pad(t.m)}` : `${pad(t.h)}:${pad(t.m)}:${pad(t.s)}`;
+  for (const id of Object.keys(t)) {
+    const node = document.getElementById(`c-${id}`);
+    if (node) node.textContent = t[id];
   }
   if (left === 0) {
     clockTarget = null;
-    setTimeout(load, 3000);
+    setTimeout(() => load().catch(() => {}), 3000);
   }
 }
 
-const header = (c) => el('header', { class: 'head' },
-  el('h1', {}, c.title), c.description && el('p', { class: 'muted' }, c.description));
+// ---------- Sahna ----------
 
-const prizesCard = (prizes) => el('section', { class: 'card' },
-  el('h2', {}, 'Mukofotlar'),
-  el('ol', { class: 'list' }, prizes.map((p, i) => el('li', {},
-    placeBadge(i + 1), el('span', { class: 'grow' }, p || `${i + 1}-o'rin`)))));
+const COINS = ['a', 'b', 'c'];
 
-const winnersCard = (c) => el('section', { class: 'card' },
-  el('h2', {}, "G'oliblar"),
-  c.winners?.length
-    ? el('ol', { class: 'list' }, c.winners.map((w) => el('li', {},
-      placeBadge(w.place),
-      el('span', { class: 'grow' }, w.name, w.prize && el('small', {}, w.prize)),
-      el('span', { class: 'num' }, String(w.score)))))
-    : el('p', { class: 'muted' }, "G'olib aniqlanmadi."));
+function stage({ top, chip, image = 'gift', title, note }) {
+  const size = title.length > 34 ? 'long' : title.length > 17 ? 'mid' : null;
+  return el('header', { class: 'stage' },
+    COINS.map((c) => el('img', { class: `coin ${c}`, src: 'img/coin.webp', alt: '' })),
+    el('div', { class: 'stage-top' }, el('span', {}, top ?? ''), chip),
+    el('img', { class: 'prize', src: `img/${image}.webp`, alt: '' }),
+    el('h1', { class: size }, title),
+    note && el('p', {}, note));
+}
 
-const check = action(async () => {
-  const s = await load(true);
-  if (s?.contest?.status !== 'active') return;
-  if (s.subscribed) tg?.HapticFeedback?.notificationOccurred('success');
-  else toast(s.unknown ? "Hozir tekshirib bo'lmadi. Birozdan keyin urinib ko'ring." : 'Obuna hali tasdiqlanmadi.');
-});
+// Sovrin nomi bosh sarlavha bo'ladi. Admin yozmagan bo'lsa, konkurs nomi chiqadi.
+const prizeStage = (c, chip) => (c.prizes[0]
+  ? stage({ top: c.title, chip, title: c.prizes[0], note: "1-o'rin sovrini" })
+  : stage({ chip, title: c.title }));
 
-function gateCard(channels) {
-  return el('section', { class: 'card' },
-    el('h2', {}, "Avval kanallarga obuna bo'ling"),
-    el('p', { class: 'muted' }, 'Shundan keyin taklif havolangiz ochiladi.'),
-    el('ul', { class: 'list' }, channels.map((c) => el('li', {},
-      el('span', { class: 'grow' }, c.title),
-      c.url && el('button', { type: 'button', class: 'quiet small', onclick: () => openTelegram(c.url) }, 'Ochish')))),
-    el('button', { type: 'button', class: 'wide', style: 'margin-top:12px', onclick: check }, 'Obunani tekshirish'));
+// ---------- Reyting ----------
+
+// Oxirgi sovrinli o'ringa chiqish uchun yana nechta do'st kerak.
+function toPrize(score, top, prizes) {
+  const holder = top[prizes.length - 1];
+  return holder ? Math.max(1, holder.score - score + 1) : 1;
+}
+
+const racer = ({ kind, left, name, note, score }) => el('li', { class: kind ? `racer ${kind}` : 'racer' },
+  left, el('span', { class: 'grow' }, el('b', {}, name), note && el('small', {}, note)),
+  score !== undefined && el('span', { class: 'num' }, String(score)));
+
+const SHORT = 5;
+
+// top: [{ key, name, score, me }]. me: reytingdan tashqaridagi odam uchun alohida qator.
+function racers(top, prizes, me = null, final = false) {
+  // Sovrinli o'rinda sovrin nomi, qolganlarda sovringacha qolgan masofa turadi.
+  const note = (place, score) => (place <= prizes.length
+    ? prizes[place - 1] || "Sovrinli o'rin"
+    : `Sovringacha ${toPrize(score, top, prizes)} ta do'st`);
+
+  const rows = top.map((u, i) => ({
+    mine: u.me,
+    kind: u.me && !final ? 'me' : i < prizes.length ? 'gold' : null,
+    left: face(u.key, { own: u.me }),
+    name: `${i + 1}. ${u.me ? 'Siz' : u.name}`,
+    note: note(i + 1, u.score),
+    score: u.score,
+  }));
+  // Egasi yo'q sovrinlar ham ko'rinsin.
+  for (let i = top.length; !final && i < Math.min(prizes.length, SHORT); i++) {
+    rows.push({ kind: 'free', left: badge(i + 1), name: prizes[i] || `${i + 1}-o'rin`, note: `${i + 1}-o'rin hali bo'sh` });
+  }
+  if (me && !top.some((u) => u.me)) {
+    rows.push({
+      mine: true,
+      kind: 'me',
+      left: face('me', { own: true }),
+      name: me.rank ? `${me.rank}. Siz` : 'Siz',
+      note: me.rank ? note(me.rank, me.score) : "1 ta do'st bilan reytingga chiqasiz",
+      score: me.score,
+    });
+  }
+  if (!rows.length) return null;
+
+  const mine = rows.findIndex((r) => r.mine);
+  const cut = !final && !showAll && rows.length > SHORT;
+  const visible = !cut ? rows : mine >= SHORT ? [...rows.slice(0, SHORT - 1), rows[mine]] : rows.slice(0, SHORT);
+  return [
+    el('ol', { class: 'racers' }, visible.map(racer)),
+    !final && rows.length > SHORT && el('button', {
+      type: 'button', class: 'plain', 'aria-expanded': String(showAll), onclick: () => { showAll = !showAll; render(last); },
+    }, showAll ? "Qisqa ko'rinish" : "TOP 10 ni ko'rish"),
+  ];
+}
+
+// ---------- Shaxsiy natija ----------
+
+function goal(s) {
+  const { rank, score } = s.me;
+  if (!rank) return "1 ta do'st taklif qilsangiz, reytingga chiqasiz.";
+  if (rank === 1) {
+    const next = s.top[1];
+    return next ? `Orqangizda ${next.name}, farq ${score - next.score} ta do'st.` : "Hozircha raqib yo'q. Farqni kattalashtiring.";
+  }
+  const place = Math.min(rank - 1, 10);
+  const need = Math.max(1, s.top[place - 1].score - score + 1);
+  return `${need} ta do'st bilan ${place}-o'ringa chiqasiz.`;
 }
 
 async function copyLink(link) {
   try {
     await navigator.clipboard.writeText(link);
+    tg?.HapticFeedback?.notificationOccurred('success');
     toast('Havola nusxalandi');
   } catch {
     toast("Nusxalab bo'lmadi. Havolani bosib turib nusxalang.");
   }
 }
 
-function resultCard(s) {
-  const share = `https://t.me/share/url?url=${encodeURIComponent(s.link)}&text=${encodeURIComponent(s.contest.title)}`;
+function standing(s) {
+  const { rank, score, banned } = s.me;
+  const { prizes } = s.contest;
+  if (banned) {
+    return el('section', { class: 'card' }, el('h2', {}, 'Siz reytingda emassiz'),
+      el('p', { class: 'muted' }, 'Admin sizni reytingdan chetlatgan.'));
+  }
+  const winning = rank !== null && rank <= prizes.length;
+  const left = toPrize(score, s.top, prizes);
   return el('section', { class: 'card' },
-    el('div', { class: 'score' },
-      el('div', {}, el('b', {}, s.me.rank ? String(s.me.rank) : '–'), el('span', {}, "o'rningiz")),
-      el('div', {}, el('b', {}, String(s.me.score)), el('span', {}, "taklif qilgan do'stlaringiz"))),
-    s.me.banned && el('p', { class: 'muted', style: 'margin-top:12px' }, 'Admin sizni reytingdan chetlatgan.'),
-    el('p', { class: 'link' }, s.link),
-    el('div', { class: 'row' },
-      el('button', { type: 'button', class: 'quiet', onclick: () => copyLink(s.link) }, 'Nusxalash'),
-      el('button', { type: 'button', onclick: () => openTelegram(share) }, 'Ulashish')),
-    el('p', { class: 'muted', style: 'margin-top:12px' },
-      "Do'stingiz hamma kanalga obuna bo'lganda ball yoziladi. Chiqib ketsa olib tashlanadi, qaytsa tiklanadi."));
+    el('div', { class: 'mine-head' },
+      el('h2', {}, rank ? `Siz ${rank}-o'rindasiz` : "Hali o'rningiz yo'q"),
+      el('span', { class: 'muted' }, winning ? 'sovrin sizda' : `sovringacha ${left} do'st`)),
+    el('div', { class: 'meter', 'aria-hidden': 'true' }, el('i', { style: `width:${winning ? 100 : Math.round((score / (score + left)) * 100)}%` })),
+    el('p', { class: 'muted', style: 'margin-top:12px' }, goal(s)),
+    el('div', { class: 'mine-link' },
+      el('span', {}, s.link.replace('https://', '')),
+      el('button', { type: 'button', class: 'small', onclick: () => copyLink(s.link) }, 'Nusxalash')));
 }
 
-const topCard = (s) => el('section', { class: 'card' },
-  el('h2', {}, 'TOP 10'),
-  s.top.length
-    ? el('ol', { class: 'list' }, s.top.map((u, i) => el('li', { class: u.me && 'mine' },
-      placeBadge(i + 1),
-      el('span', { class: 'grow' }, u.me ? `${u.name} (siz)` : u.name),
-      el('span', { class: 'num' }, String(u.score)))))
-    : el('p', { class: 'muted' }, "Hali hech kim do'st taklif qilmadi."),
-  el('p', { class: 'muted', style: 'margin-top:12px' }, `Ishtirokchilar: ${s.participants}`));
+// ---------- Boshqa bo'limlar ----------
 
-// ---------- Ekran ----------
+function gate(channels) {
+  return el('section', { class: 'card' },
+    el('h2', {}, "Avval kanallarga obuna bo'ling"),
+    el('p', { class: 'muted' }, 'Shundan keyin shaxsiy taklif havolangiz ochiladi.'),
+    el('ul', { class: 'lines', style: 'margin-top:6px' }, channels.map((c, i) => el('li', {},
+      tile(c.title, i), el('span', { class: 'grow' }, c.title),
+      c.url && el('button', { type: 'button', class: 'small', onclick: () => openTelegram(c.url) }, "Obuna bo'lish")))));
+}
+
+function info(c) {
+  return [
+    c.prizes.length > 1 && el('details', {}, el('summary', {}, `Hamma sovrinlar: ${c.prizes.length} ta`),
+      el('ol', { class: 'lines' }, c.prizes.map((p, i) => el('li', {}, badge(i + 1), el('span', { class: 'grow' }, p || `${i + 1}-o'rin`))))),
+    c.description && el('details', {}, el('summary', {}, 'Konkurs haqida'), el('div', { class: 'prose' }, c.description)),
+    el('details', {}, el('summary', {}, 'Ball qanday hisoblanadi'),
+      el('div', { class: 'prose' },
+        el('p', {}, "Do'stingiz havolangiz orqali kirib, hamma kanalga obuna bo'lganda 1 ball yoziladi."),
+        el('p', {}, 'U kanaldan chiqib ketsa, ball olib tashlanadi. Qaytsa, tiklanadi.'),
+        el('p', {}, "Ball teng bo'lsa, shu natijaga oldin yetgan yuqori turadi."))),
+  ];
+}
+
+const bar = (...buttons) => el('div', { class: 'bar' }, el('div', {}, buttons));
+const page = (withBar, ...blocks) => el('div', { class: withBar ? 'page above-bar' : 'page' }, blocks.flat(2));
+
+const check = action(async () => {
+  const s = await load(true);
+  if (s?.contest?.status !== 'active') return;
+  if (s.subscribed) {
+    tg?.HapticFeedback?.notificationOccurred('success');
+    toast("Obuna tasdiqlandi. Endi do'stlaringizni taklif qiling.");
+  } else {
+    toast(s.unknown ? "Hozir tekshirib bo'lmadi. Birozdan keyin urinib ko'ring." : "Hali hamma kanalga obuna bo'lmadingiz.");
+  }
+});
+
+function share(s) {
+  tg?.HapticFeedback?.impactOccurred('light');
+  openTelegram(`https://t.me/share/url?url=${encodeURIComponent(s.link)}&text=${encodeURIComponent(s.contest.title)}`);
+}
+
+// ---------- Ekranlar ----------
+
+function finished(c) {
+  const winners = c.winners ?? [];
+  return [
+    stage({
+      top: c.title,
+      image: 'cup',
+      title: !winners.length ? "G'olib aniqlanmadi" : winners.length === 1 ? "G'olib aniqlandi!" : "G'oliblar aniqlandi!",
+      note: `${showTime(c.endsAt)} da yakunlandi`,
+    }),
+    page(false, racers(winners, c.prizes, null, true),
+      el('p', { class: 'muted', style: 'text-align:center' }, "Keyingi konkurs boshlanganda kanalda e'lon qilamiz."), info(c)),
+  ];
+}
+
+function screen(s) {
+  const c = s.contest;
+  if (!c) return s.last ? finished(s.last) : [stage({ title: "Hozir konkurs yo'q", note: "Yangisi boshlanganda kanalda e'lon qilamiz." })];
+  if (c.status === 'scheduled') {
+    return [prizeStage(c), page(false,
+      el('h2', { style: 'text-align:center' }, 'Boshlanishiga qoldi'), bigClock(c.startsAt), info(c))];
+  }
+  if (c.status !== 'active' || !('subscribed' in s)) {
+    return [stage({ top: c.title, image: 'cup', title: "G'oliblar aniqlanmoqda", note: 'Obunalar qayta tekshirilyapti. Natija kanalda va shu yerda chiqadi.' })];
+  }
+  const people = el('p', { class: 'muted', style: 'text-align:center' }, `${s.participants} kishi qatnashyapti`);
+  if (!s.subscribed) {
+    return [prizeStage(c, chipClock(c.endsAt)),
+      page(true, gate(s.channels), racers(s.top, c.prizes), info(c), people),
+      bar(el('button', { type: 'button', class: 'hot', onclick: check }, icon('check'), 'Obunani tekshirish'))];
+  }
+  return [prizeStage(c, chipClock(c.endsAt)),
+    page(true, standing(s), racers(s.top, c.prizes, s.me.banned ? null : s.me), info(c), people),
+    bar(el('button', { type: 'button', class: 'hot', onclick: () => share(s) }, icon('send'), "Do'st taklif qilish"),
+      el('button', { type: 'button', class: 'square', 'aria-label': 'Havolani nusxalash', onclick: () => copyLink(s.link) }, icon('copy')))];
+}
 
 function render(s) {
+  last = s;
   clockTarget = null;
-  const c = s.contest;
-  if (!c) {
-    home.replaceChildren(...(s.last
-      ? [header(s.last), el('p', { class: 'muted', style: 'padding:0 4px' }, `${showTime(s.last.endsAt)} da yakunlandi`), winnersCard(s.last)]
-      : [el('header', { class: 'head' }, el('h1', {}, "Hozir konkurs yo'q"),
-        el('p', { class: 'muted' }, "Yangisi boshlanganda kanalda e'lon qilamiz."))]));
-    return;
-  }
-  if (c.status === 'scheduled') {
-    home.replaceChildren(header(c), clockCard('Boshlanishiga qoldi', c.startsAt), prizesCard(c.prizes));
-  } else if (c.status === 'active' && 'subscribed' in s) {
-    home.replaceChildren(header(c),
-      s.subscribed ? resultCard(s) : gateCard(s.channels),
-      clockCard('Tugashiga qoldi', c.endsAt), topCard(s), prizesCard(c.prizes));
-  } else {
-    home.replaceChildren(header(c), el('section', { class: 'card' },
-      el('h2', {}, "G'oliblar aniqlanmoqda"),
-      el('p', { class: 'muted' }, 'Obunalar qayta tekshirilyapti. Natija kanalda va shu yerda chiqadi.')));
-  }
+  // Yangilanganda ochiq turgan bo'limlar yopilib qolmasin.
+  const open = new Set([...home.querySelectorAll('details[open]')].map((d) => d.firstChild.textContent));
+  home.replaceChildren(...screen(s));
+  for (const d of home.querySelectorAll('details')) d.open = open.has(d.firstChild.textContent);
   drawClock();
 }
 
@@ -134,35 +261,37 @@ async function load(force = false) {
   tabs.hidden = !s.isAdmin;
   // Hech narsa o'zgarmagan bo'lsa ekran qayta chizilmaydi.
   const json = JSON.stringify({ ...s, now: 0 });
-  if (json !== lastJson || clockTarget === null) render(s);
+  if (json !== lastJson) render(s);
   lastJson = json;
+  loadPhotos((s.top ?? s.last?.winners ?? []).slice(0, 10).map((u) => u.key), () => call('photos'));
   return s;
 }
 
 function openTab(name) {
   home.hidden = name !== 'home';
   adminPage.hidden = name !== 'admin';
+  document.body.classList.toggle('manage', name === 'admin');
   for (const b of tabs.children) b.setAttribute('aria-current', String(b.dataset.tab === name));
+  scrollTo(0, 0);
   if (name === 'admin') showAdmin(adminPage);
-  else load().catch((e) => toast(e.message));
 }
-tabs.addEventListener('click', (e) => e.target.dataset.tab && openTab(e.target.dataset.tab));
+tabs.addEventListener('click', (e) => {
+  if (!e.target.dataset.tab) return;
+  openTab(e.target.dataset.tab);
+  if (e.target.dataset.tab === 'home') load().catch((err) => toast(err.message));
+});
 
 async function boot() {
   try {
     const s = await load();
-    openTabMark(s.isAdmin && location.hash.startsWith('#admin') ? 'admin' : 'home');
+    openTab(s.isAdmin && location.hash.startsWith('#admin') ? 'admin' : 'home');
   } catch (e) {
-    home.replaceChildren(el('header', { class: 'head' },
-      el('h1', {}, "Ochib bo'lmadi"), el('p', { class: 'muted' }, e.message)),
-    el('button', { type: 'button', class: 'wide', style: 'margin-top:16px', onclick: boot }, 'Qayta urinish'));
+    home.replaceChildren(stage({ title: "Ochib bo'lmadi", note: e.message }),
+      bar(el('button', { type: 'button', class: 'hot', onclick: boot }, 'Qayta urinish')));
   }
 }
-function openTabMark(name) {
-  if (name === 'admin') openTab('admin');
-  else tabs.children[0].setAttribute('aria-current', 'true');
-}
 
+applyTheme();
 tg?.ready();
 tg?.expand();
 setInterval(drawClock, 1000);

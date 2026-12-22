@@ -40,7 +40,7 @@ Bunda `npm run setup` kerak emas. Kodni faqat repo orqali o'zgartiring: `--force
 | `tgcloud/lib/telegram.js` | Obunani tekshirish, kanal ulash |
 | `tgcloud/lib/announce.js` | Kanal e'lonlari |
 | `tgcloud/handlers/` | Bot xabarlari, kanalga kirish-chiqish |
-| `tgcloud/endpoints/` | Mini App API: `state`, `admin` |
+| `tgcloud/endpoints/` | Mini App API: `state`, `photos`, `admin` |
 | `tgcloud/tasks/` | `tick` har daqiqa, `finalize` g'oliblarni aniqlaydi |
 | `webapp/` | Mini App, build kerak emas |
 

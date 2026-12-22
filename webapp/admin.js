@@ -1,9 +1,15 @@
-import { action, call, confirmDialog, el, openTelegram, placeBadge, showTime, toInput, toast } from './lib.js';
+import {
+  action, badge, call, confirmDialog, el, face, icon, loadPhotos, openTelegram, showTime, tile, toInput, toast,
+} from './lib.js';
 
 let root;
 let data;
+let pane = 'contest';
+let editing = false;
+let form = null; // yarim to'ldirilgan forma bo'limlar orasida yo'qolmaydi
 
 const send = (name, input = {}) => call('admin', { action: name, ...input });
+const askPhotos = (ids) => loadPhotos(ids, (part) => send('photos', { ids: part }));
 
 async function apply(name, input, message) {
   data = await send(name, input);
@@ -13,180 +19,254 @@ async function apply(name, input, message) {
 
 export async function showAdmin(node) {
   root = node;
-  if (!data) root.replaceChildren(el('p', { class: 'loading' }, 'Yuklanmoqda…'));
+  if (!data) root.replaceChildren(el('div', { class: 'page' }, el('div', { class: 'ghost' }), el('div', { class: 'ghost' })));
   try {
-    data = await send('overview');
+    const fresh = await send('overview');
+    if (JSON.stringify(fresh.contest) !== JSON.stringify(data?.contest)) form = null;
+    data = fresh;
     render();
   } catch (e) {
-    root.replaceChildren(el('p', { class: 'loading' }, e.message));
+    root.replaceChildren(el('div', { class: 'page' }, el('p', {}, e.message)));
   }
 }
 
+const head = (title, right) => el('div', { class: 'admin-head' }, el('h1', {}, title), right);
 const field = (label, input) => el('label', {}, label, input);
+const handle = (p) => (p.username ? `@${p.username}` : `ID ${p.userId ?? p.id}`);
 
-// ---------- Kanallar ----------
+const resendButton = (id, kind) => el('button', {
+  type: 'button', class: 'wide', onclick: action(() => apply('resend', { id, kind }, "E'lon yuborildi")),
+}, "E'lonni qayta yuborish");
 
-function chatRow(c) {
-  const note = !c.botAdmin ? 'Bot admin emas' : c.required ? 'Obuna majburiy' : 'Majburiy emas';
-  return el('li', {},
-    el('span', { class: 'grow' }, c.title, el('small', {}, c.username ? `@${c.username} · ${note}` : note)),
-    el('button', {
-      type: 'button',
-      class: c.required ? 'danger small' : 'quiet small',
-      onclick: action(() => apply('setRequired', { chatId: c.id, required: !c.required })),
-    }, c.required ? 'Olib tashlash' : 'Majburiy qilish'));
-}
-
-function chatsCard() {
-  const input = el('input', { name: 'chat', placeholder: '@kanal', autocomplete: 'off', required: true });
-  return el('section', { class: 'card stack' },
-    el('h2', {}, 'Kanallar'),
-    el('p', { class: 'muted' }, "Botni kanalga admin qiling, u shu ro'yxatda paydo bo'ladi."),
-    data.chats.length > 0 && el('ul', { class: 'list' }, data.chats.map(chatRow)),
-    el('button', {
-      type: 'button',
-      class: 'quiet wide',
-      onclick: () => openTelegram(`https://t.me/${data.bot}?startchannel&admin=post_messages+invite_users`),
-    }, "Botni kanalga qo'shish"),
-    el('form', { onsubmit: action(() => apply('addChat', { chat: input.value }, "Kanal qo'shildi")) },
-      field("Yoki username orqali qo'shish", input),
-      el('button', { type: 'submit', class: 'quiet wide', style: 'margin-top:8px' }, "Qo'shish")));
-}
-
-// ---------- Konkurs formasi ----------
-
-function contestForm() {
-  const c = data.contest;
-  const running = c?.status === 'active';
-  const title = el('input', { maxlength: 100, required: true, value: c?.title ?? '' });
-  const description = el('textarea', { maxlength: 1500, value: c?.description ?? '' });
-  const startsAt = el('input', { type: 'datetime-local', required: true, disabled: running, value: c && toInput(c.startsAt) });
-  const endsAt = el('input', { type: 'datetime-local', required: true, value: c && toInput(c.endsAt) });
-  const count = el('input', {
-    type: 'number', inputmode: 'numeric', min: 1, max: data.maxWinners, required: true, value: c?.winnersCount ?? 3,
-  });
-  const channels = data.chats.filter((x) => x.canPost);
-  const channel = el('select', { required: true },
-    channels.length ? null : el('option', { value: '' }, "Avval botni kanalga admin qiling"),
-    channels.map((x) => el('option', { value: x.id }, x.title)));
-  if (c) channel.value = c.announceChatId;
-
-  // Son o'zgarganda kiritilgan mukofotlar saqlanib qoladi.
-  const prizes = [...(c?.prizes ?? [])];
-  const prizeBox = el('div', { class: 'stack' });
-  const drawPrizes = () => {
-    const n = Math.min(Math.max(Number(count.value) || 0, 0), data.maxWinners);
-    prizeBox.replaceChildren(...Array.from({ length: n }, (_, i) => field(`${i + 1}-o'rin mukofoti`,
-      el('input', { maxlength: 80, value: prizes[i] ?? '', oninput: (e) => { prizes[i] = e.target.value; } }))));
-  };
-  count.addEventListener('input', drawPrizes);
-  drawPrizes();
-
-  const submit = action(() => apply('saveContest', {
-    id: c?.id,
-    title: title.value,
-    description: description.value,
-    startsAt: startsAt.value,
-    endsAt: endsAt.value,
-    winnersCount: Number(count.value),
-    prizes: Array.from({ length: Number(count.value) }, (_, i) => prizes[i] ?? ''),
-    announceChatId: Number(channel.value),
-  }, 'Saqlandi'));
-
-  return el('form', { class: 'card stack', onsubmit: submit },
-    el('h2', {}, c ? 'Konkursni tahrirlash' : 'Yangi konkurs'),
-    field('Nomi', title),
-    field('Tavsif', description),
-    field('Boshlanishi (Toshkent vaqti)', startsAt),
-    field('Tugashi (Toshkent vaqti)', endsAt),
-    field("G'oliblar soni", count),
-    prizeBox,
-    field("E'lon kanali", channel),
-    el('button', { type: 'submit', class: 'wide' }, c ? 'Saqlash' : 'Konkursni yaratish'),
-    c && el('button', {
-      type: 'button',
-      class: 'danger wide',
-      onclick: action(async () => {
-        if (await confirmDialog("Konkurs bekor qilinsinmi? G'oliblar aniqlanmaydi, qaytarib bo'lmaydi.")) {
-          await apply('cancelContest', { id: c.id }, 'Bekor qilindi');
-        }
-      }),
-    }, 'Konkursni bekor qilish'));
-}
+// ---------- Konkurs ----------
 
 const STATUS = { scheduled: 'Boshlanishi kutilmoqda', active: 'Davom etyapti', finishing: "G'oliblar aniqlanmoqda" };
 
-function statusCard() {
+function contestHome() {
   const c = data.contest;
-  return el('section', { class: 'card stack' },
-    el('h2', {}, STATUS[c.status]),
-    el('p', {}, `${showTime(c.startsAt)} dan ${showTime(c.endsAt)} gacha`),
-    c.status !== 'scheduled' && el('p', { class: 'muted' }, `Ishtirokchilar: ${c.participants}`),
-    c.status === 'active' && c.startAnnounced === 2 && resendButton(c.id, 'start'));
+  const leaders = el('ol', { class: 'lines' }, el('li', { class: 'muted' }, 'Yuklanmoqda…'));
+  if (c.status !== 'scheduled') {
+    send('participants', { id: c.id, query: '' }).then((rows) => {
+      const top = rows.filter((p) => p.score > 0 && p.subscribed && !p.banned).slice(0, 3);
+      leaders.replaceChildren(...(top.length
+        ? top.map((p, i) => el('li', {}, face(p.id),
+          el('span', { class: 'grow' }, `${i + 1}. ${p.name}`, el('small', {}, i < c.winnersCount ? c.prizes[i] || "sovrinli o'rin" : 'sovrinsiz')),
+          el('span', { class: 'num' }, String(p.score))))
+        : [el('li', { class: 'muted' }, "Hali hech kim do'st taklif qilmadi")]));
+      askPhotos(top.map((p) => p.id));
+    }).catch((e) => toast(e.message));
+  }
+  const stat = (n, label) => el('div', {}, el('b', {}, String(n)), el('span', {}, label));
+  return [
+    head('Boshqaruv'),
+    el('section', { class: 'show' },
+      el('img', { src: 'img/cup.webp', alt: '' }),
+      el('span', { class: 'state' }, el('i', { class: c.status === 'active' && 'on' }), STATUS[c.status]),
+      el('h2', {}, c.title),
+      el('p', {}, c.status === 'scheduled' ? 'Boshlanadi' : 'Tugaydi', el('strong', {}, showTime(c.status === 'scheduled' ? c.startsAt : c.endsAt)))),
+    c.status === 'active' && c.startAnnounced === 2 && el('section', { class: 'card stack' },
+      el('p', { class: 'warn' }, "Boshlanish e'loni kanalga yuborilmadi."), resendButton(c.id, 'start')),
+    el('div', { class: 'stats' }, stat(c.participants, 'ishtirokchi'),
+      stat(data.chats.filter((x) => x.required).length, 'kanal'), stat(c.winnersCount, 'sovrin')),
+    c.status !== 'scheduled' && el('section', { class: 'card' }, el('h2', {}, 'Oldindagilar'), leaders),
+    c.status !== 'finishing' && el('button', { type: 'button', class: 'wide', onclick: () => { editing = true; render(); scrollTo(0, 0); } }, 'Konkursni tahrirlash'),
+  ];
 }
 
-const resendButton = (id, kind) => el('button', {
-  type: 'button',
-  class: 'quiet wide',
-  onclick: action(() => apply('resend', { id, kind }, "E'lon yuborildi")),
-}, "E'lon yuborilmadi. Qayta yuborish");
+function buildForm() {
+  const c = data.contest;
+  const title = el('input', { maxlength: 100, required: true, value: c?.title ?? '' });
+  const description = el('textarea', { maxlength: 1500, value: c?.description ?? '' });
+  const startsAt = el('input', {
+    type: 'datetime-local', required: true, disabled: c?.status === 'active', value: c && toInput(c.startsAt),
+  });
+  const endsAt = el('input', { type: 'datetime-local', required: true, value: c && toInput(c.endsAt) });
+  const channel = el('select', { required: true });
+
+  // Yangi ulangan kanal forma qayta yaratilmasdan ro'yxatga tushadi.
+  const drawChannels = () => {
+    const chosen = channel.value || c?.announceChatId;
+    const usable = data.chats.filter((x) => x.canPost);
+    channel.replaceChildren(...(usable.length
+      ? usable.map((x) => el('option', { value: x.id }, x.title))
+      : [el('option', { value: '' }, "Avval kanal qo'shing")]));
+    if (usable.some((x) => String(x.id) === String(chosen))) channel.value = chosen;
+  };
+
+  // Son kamayib yana ko'paysa, kiritilgan sovrinlar saqlanib qoladi.
+  const prizes = [...(c?.prizes ?? [])];
+  let count = c?.winnersCount ?? 3;
+  const output = el('output', {});
+  const prizeBox = el('div', { class: 'prizes' });
+  const minus = el('button', { type: 'button', 'aria-label': "G'oliblar sonini kamaytirish", onclick: () => change(-1) }, icon('minus'));
+  const plus = el('button', { type: 'button', 'aria-label': "G'oliblar sonini ko'paytirish", onclick: () => change(1) }, icon('plus'));
+  const prizeRow = (i) => el('div', {}, badge(i + 1), el('input', {
+    maxlength: 80, 'aria-label': `${i + 1}-o'rin sovrini`, placeholder: `${i + 1}-o'rin sovrini`, value: prizes[i] ?? '',
+    oninput: (e) => { prizes[i] = e.target.value; },
+  }));
+  function change(step) {
+    count = Math.min(Math.max(count + step, 1), data.maxWinners);
+    output.textContent = count;
+    minus.disabled = count === 1;
+    plus.disabled = count === data.maxWinners;
+    while (prizeBox.children.length > count) prizeBox.lastChild.remove();
+    while (prizeBox.children.length < count) prizeBox.append(prizeRow(prizeBox.children.length));
+  }
+  change(0);
+
+  const submit = action(async () => {
+    data = await send('saveContest', {
+      id: c?.id,
+      title: title.value,
+      description: description.value,
+      startsAt: startsAt.value,
+      endsAt: endsAt.value,
+      winnersCount: count,
+      prizes: Array.from({ length: count }, (_, i) => prizes[i] ?? ''),
+      announceChatId: Number(channel.value),
+    });
+    form = null;
+    editing = false;
+    render();
+    scrollTo(0, 0);
+    toast(c ? "O'zgarishlar saqlandi" : 'Konkurs yaratildi');
+  });
+
+  const node = el('form', { class: 'stack', onsubmit: submit },
+    field('Nomi', title),
+    field('Tavsif', description),
+    el('div', { class: 'pair' }, field('Boshlanishi (Toshkent vaqti)', startsAt), field('Tugashi (Toshkent vaqti)', endsAt)),
+    el('section', { class: 'card' },
+      el('div', { class: 'step' },
+        el('span', {}, el('h2', {}, "G'oliblar soni"), el('span', { class: 'muted' }, `1 dan ${data.maxWinners} gacha`)),
+        el('div', {}, minus, output, plus)),
+      prizeBox),
+    field("E'lon chiqadigan kanal", channel),
+    el('button', { type: 'submit', class: 'hot wide' }, c ? "O'zgarishlarni saqlash" : 'Konkursni yaratish'),
+    c && el('button', { type: 'button', class: 'wide', onclick: () => { editing = false; form = null; render(); } }, 'Orqaga'),
+    c && el('button', {
+      type: 'button',
+      class: 'ban wide',
+      onclick: action(async () => {
+        if (await confirmDialog("Konkurs bekor qilinsinmi? G'oliblar aniqlanmaydi, qaytarib bo'lmaydi.")) {
+          form = null;
+          editing = false;
+          await apply('cancelContest', { id: c.id }, 'Konkurs bekor qilindi');
+        }
+      }),
+    }, 'Konkursni bekor qilish'));
+  return { node, drawChannels };
+}
+
+function contestPane() {
+  const c = data.contest;
+  if (c && (!editing || c.status === 'finishing')) return contestHome();
+  form ??= buildForm();
+  form.drawChannels();
+  return [head(c ? 'Tahrirlash' : 'Yangi konkurs'), form.node];
+}
 
 // ---------- Ishtirokchilar ----------
 
-function participantsCard() {
-  const id = data.contest.id;
-  const list = el('ul', { class: 'list' });
-  const input = el('input', { type: 'search', placeholder: 'Ism, @username yoki ID', 'aria-label': 'Qidirish' });
+function peoplePane() {
+  const c = data.contest;
+  if (c?.status !== 'active') {
+    return [head('Ishtirokchilar'), el('section', { class: 'card' }, el('h2', {}, "Hozir faol konkurs yo'q"),
+      el('p', { class: 'muted' }, "Konkurs boshlanganda ishtirokchilar shu yerda ko'rinadi."))];
+  }
+  const list = el('ul', { class: 'racers' });
+  const input = el('input', { type: 'search', enterkeyhint: 'search', placeholder: 'Ism, @username yoki ID', 'aria-label': 'Ishtirokchini qidirish' });
 
-  const row = (p) => el('li', {},
-    el('span', { class: 'grow' }, p.name,
-      el('small', {}, `${p.username ? `@${p.username}` : p.id} · ${p.score} ball, ${p.invited} ta kirgan`
-        + `${p.subscribed ? '' : " · obuna emas"}`)),
+  const personRow = (p) => el('li', { class: 'racer' }, face(p.id, { off: p.banned }),
+    el('span', { class: 'grow' }, el('b', {}, `${p.name}, ${p.score}`),
+      el('small', { class: !p.banned && !p.subscribed && 'warn' }, p.banned ? 'Reytingdan chetlatilgan'
+        : !p.subscribed ? "Kanallarga obuna emas" : `${handle(p)}, ${p.invited} kirgan`)),
     el('button', {
       type: 'button',
-      class: p.banned ? 'quiet small' : 'danger small',
+      class: p.banned ? 'unban small' : 'ban small',
       onclick: action(async () => {
-        await send('setBanned', { id, userId: p.id, banned: !p.banned });
+        await send('setBanned', { id: c.id, userId: p.id, banned: !p.banned });
         await load();
+        toast(p.banned ? `${p.name} reytingga qaytarildi` : `${p.name} chetlatildi`);
       }),
     }, p.banned ? 'Qaytarish' : 'Chetlatish'));
 
   async function load() {
-    const rows = await send('participants', { id, query: input.value });
-    list.replaceChildren(...(rows.length ? rows.map(row) : [el('li', { class: 'muted' }, 'Hech kim topilmadi')]));
+    const rows = await send('participants', { id: c.id, query: input.value });
+    list.replaceChildren(...(rows.length ? rows.map(personRow) : [el('li', { class: 'card muted' }, 'Hech kim topilmadi')]));
+    askPhotos(rows.map((p) => p.id));
   }
   load().catch((e) => toast(e.message));
 
-  return el('section', { class: 'card stack' },
-    el('h2', {}, 'Ishtirokchilar'),
-    el('form', { class: 'row fit', onsubmit: action(load) },
-      input, el('button', { type: 'submit', class: 'quiet', style: 'margin-top:4px' }, 'Qidirish')),
-    list);
+  return [
+    head('Ishtirokchilar', el('span', { class: 'num' }, String(c.participants))),
+    el('form', { class: 'search', role: 'search', onsubmit: action(load) }, icon('search'), input, el('button', { type: 'submit', hidden: true })),
+    list,
+  ];
+}
+
+// ---------- Kanallar ----------
+
+function chatsPane() {
+  const input = el('input', { name: 'chat', placeholder: '@kanal', autocomplete: 'off', required: true });
+  const chat = (c, i) => el('li', { class: 'racer' }, tile(c.title, i),
+    el('span', { class: 'grow' }, el('b', {}, c.title),
+      el('small', { class: !c.botAdmin && 'warn' }, !c.botAdmin ? 'Bot admin emas' : c.required ? 'Obuna majburiy' : 'Majburiy emas')),
+    el('button', {
+      type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(c.required), 'aria-label': `${c.title}: obuna majburiy`,
+      onclick: action(() => apply('setRequired', { chatId: c.id, required: !c.required })),
+    }));
+  return [
+    head('Kanallar'),
+    el('p', { class: 'muted' }, "Yoqilgan kanallarga obuna bo'lmagan odam konkursga kira olmaydi."),
+    data.chats.length > 0 && el('ul', { class: 'racers' }, data.chats.map(chat)),
+    el('section', { class: 'card stack' },
+      el('h2', {}, "Kanal qo'shish"),
+      el('p', { class: 'muted', style: 'margin-top:4px' }, "Botni kanalingizga admin qiling, kanal shu yerda paydo bo'ladi."),
+      el('button', {
+        type: 'button', class: 'hot wide',
+        onclick: () => openTelegram(`https://t.me/${data.bot}?startchannel&admin=post_messages+invite_users`),
+      }, icon('plus'), 'Botni admin qilish'),
+      el('form', { onsubmit: action(() => apply('addChat', { chat: input.value }, "Kanal qo'shildi")) },
+        field("Bot allaqachon admin bo'lsa, kanal nomini yozing", input),
+        el('button', { type: 'submit', class: 'wide', style: 'margin-top:10px' }, "Qo'shish"))),
+  ];
 }
 
 // ---------- Tarix ----------
 
-const historyCard = () => el('section', { class: 'card stack' },
-  el('h2', {}, "O'tgan konkurslar"),
-  data.history.map((c) => el('details', {},
-    el('summary', {}, `${c.title}, ${showTime(c.endsAt)}`),
-    c.winners.length
-      ? el('ol', { class: 'list' }, c.winners.map((w) => el('li', {},
-        placeBadge(w.place),
-        el('span', { class: 'grow' }, w.name,
-          el('small', {}, `${w.username ? `@${w.username}` : `ID ${w.userId}`}${w.prize ? ` · ${w.prize}` : ''}`)),
-        el('span', { class: 'num' }, String(w.score)))))
-      : el('p', { class: 'muted' }, "G'olib aniqlanmadi."),
-    c.endAnnounced === 2 && resendButton(c.id, 'end'))));
+function historyPane() {
+  if (!data.history.length) {
+    return [head('Tarix'), el('section', { class: 'card' }, el('h2', {}, "Hali yakunlangan konkurs yo'q"),
+      el('p', { class: 'muted' }, "Tugagan konkurslar va g'oliblar shu yerda saqlanadi."))];
+  }
+  return [head('Tarix'), data.history.map((c) => el('details', {
+    ontoggle: (e) => { if (e.target.open) askPhotos(c.winners.map((w) => w.userId)); },
+  },
+  el('summary', {}, c.title),
+  el('p', { class: 'muted' }, `${showTime(c.endsAt)} da yakunlandi`),
+  c.winners.length
+    ? el('ol', { class: 'lines' }, c.winners.map((w) => el('li', {}, face(w.userId),
+      el('span', { class: 'grow' }, `${w.place}. ${w.name}`, el('small', {}, [handle(w), w.prize].filter(Boolean).join(', '))),
+      el('span', { class: 'num' }, String(w.score)))))
+    : el('p', { class: 'prose' }, "G'olib aniqlanmadi."),
+  c.endAnnounced === 2 && el('div', { class: 'prose' }, resendButton(c.id, 'end'))))];
+}
+
+// ---------- Umumiy ----------
+
+const PANES = {
+  contest: ['Konkurs', 'cup', contestPane],
+  people: ['Odamlar', 'users', peoplePane],
+  chats: ['Kanallar', 'channel', chatsPane],
+  history: ['Tarix', 'history', historyPane],
+};
 
 function render() {
-  const c = data.contest;
-  root.replaceChildren(...[
-    c && statusCard(),
-    c?.status === 'active' && participantsCard(),
-    !c && chatsCard(), // yangi konkurs uchun avval kanal kerak
-    c?.status !== 'finishing' && contestForm(),
-    c && chatsCard(),
-    data.history.length > 0 && historyCard(),
-  ].filter(Boolean));
+  root.replaceChildren(
+    el('div', { class: 'page' }, PANES[pane][2]().flat()),
+    el('nav', { class: 'dock', 'aria-label': "Boshqaruv bo'limlari" }, Object.entries(PANES).map(([key, [label, image]]) => el('button', {
+      type: 'button', 'aria-current': key === pane && 'page', onclick: () => { pane = key; render(); scrollTo(0, 0); },
+    }, icon(image), label))),
+  );
 }

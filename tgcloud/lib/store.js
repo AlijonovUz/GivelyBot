@@ -239,10 +239,11 @@ export async function recountAll(contestId) {
 
 const RANKED = 'contest_id = :c AND verified = 1 AND banned = 0 AND score > 0';
 
+// key: Mini App'da Telegram ID o'rniga ishlatiladigan ichki raqam.
 export function getTop(contestId, limit = 10) {
   return db.all(
-    `SELECT p.user_id, p.score, u.first_name, u.username
-     FROM (SELECT user_id, score, score_at FROM participants WHERE ${RANKED}
+    `SELECT p.key, p.user_id, p.score, u.first_name, u.username
+     FROM (SELECT rowid AS key, user_id, score, score_at FROM participants WHERE ${RANKED}
        ORDER BY score DESC, score_at, user_id LIMIT :n) p
      JOIN users u ON u.id = p.user_id
      ORDER BY p.score DESC, p.score_at, p.user_id`,

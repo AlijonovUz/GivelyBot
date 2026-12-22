@@ -14,6 +14,11 @@ export function call(name, input = {}) {
   });
 }
 
+// O'zbekcha tutuq belgilari: o' va g' uchun ‘, qolganiga ’.
+const typo = (s) => s.replace(/([oOgG])'/g, '$1‘').replace(/'/g, '’');
+
+const TEXT_ATTRS = new Set(['aria-label', 'placeholder']);
+
 // el('button', { class: 'quiet', onclick }, 'Matn', bola)
 // Matn faqat text node bo'lib qo'shiladi, shuning uchun ism ichidagi HTML ishlamaydi.
 export function el(tag, props = {}, ...children) {
@@ -22,19 +27,20 @@ export function el(tag, props = {}, ...children) {
     if (value === undefined || value === null || value === false) continue;
     if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
     else if (key === 'value') node.value = value;
-    else node.setAttribute(key, value === true ? '' : value);
+    else node.setAttribute(key, value === true ? '' : TEXT_ATTRS.has(key) ? typo(value) : value);
   }
-  node.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+  node.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false)
+    .map((c) => (typeof c === 'string' ? typo(c) : c)));
   return node;
 }
 
 let toastTimer;
 export function toast(text) {
   const box = document.getElementById('toast');
-  box.textContent = text;
-  box.classList.add('show');
+  box.textContent = typo(text);
+  box.classList.add('show-toast');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => box.classList.remove('show'), 3000);
+  toastTimer = setTimeout(() => box.classList.remove('show-toast'), 3000);
 }
 
 // Tugmani so'rov tugaguncha o'chirib turadi va xatoni ko'rsatadi.
@@ -74,4 +80,86 @@ export function showTime(unix) {
   return `${date.split('-').reverse().join('.')} ${time}`;
 }
 
-export const placeBadge = (n) => el('span', { class: `place p${n}` }, String(n));
+// Faqat shu fayldagi o'zgarmas SVG'lar uchun. Foydalanuvchi matni bu yerga tushmaydi.
+function svg(markup) {
+  const box = document.createElement('template');
+  box.innerHTML = markup;
+  return box.content.firstElementChild;
+}
+
+const ICONS = {
+  send: '<path d="M21 3 10.5 13.5M21 3l-6.500 18-4-7.500L3 9.500z"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M5 15h-.500A1.500 1.500 0 0 1 3 13.500v-9A1.500 1.500 0 0 1 4.500 3h9A1.500 1.500 0 0 1 15 4.500V5"/>',
+  check: '<path d="m4.500 12.500 5 5 10-11"/>',
+  cup: '<path d="M7 4h10v6a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 15v3M8.500 20.500h7"/>',
+  users: '<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c.5-4 3-6 6.500-6s6 2 6.500 6M16 5a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .8 3.200 2.600 3.500 5.500"/>',
+  channel: '<path d="M4 10v4a1 1 0 0 0 1 1h3l8 4V5L8 9H5a1 1 0 0 0-1 1zM19 9.500a4 4 0 0 1 0 5"/>',
+  history: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/>',
+  search: '<circle cx="11" cy="11" r="6.500"/><path d="m20 20-4.300-4.300"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
+};
+export const icon = (name) => svg('<svg class="icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+  + `stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`);
+
+// ---------- Profil rasmlari ----------
+
+// Rasmi yo'q odam uchun chizilgan odamcha: fon 1, fon 2, soch, kiyim.
+const PEOPLE = [
+  ['#ffd0a8', '#ff9d6e', '#4a2c1d', '#2f5bff'], ['#a8d4ff', '#5b9dff', '#1d1a1a', '#ff5a3c'],
+  ['#dcc4ff', '#a37bff', '#6b3a22', '#1b1d3f'], ['#b6f0d2', '#54c796', '#2b2320', '#ffb01e'],
+  ['#ffe49a', '#ffc13d', '#3a1d14', '#0d8a72'], ['#ffc4d8', '#ff7fa8', '#241a17', '#3a44d8'],
+];
+let gradients = 0;
+function person(id) {
+  const n = Number(id) % PEOPLE.length || 0; // bir odamda doim bir xil odamcha
+  const [a, b, hair, shirt] = PEOPLE[n];
+  // Har nusxaga alohida id: bir xil id yashirin sahifadagi gradientga ulanib, fonni yo'qotadi.
+  const fill = `person${gradients++}`;
+  return svg(`<svg viewBox="0 0 44 44"><defs><linearGradient id="${fill}" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${a}"/>`
+    + `<stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="44" height="44" fill="url(#${fill})"/>`
+    + `<ellipse cx="22" cy="44" rx="16" ry="13" fill="${shirt}"/><circle cx="22" cy="19" r="10" fill="${hair}"/>`
+    + '<ellipse cx="22" cy="21.500" rx="7.500" ry="8.500" fill="#edbf9c"/></svg>');
+}
+
+const photos = new Map(); // id -> rasm manzili yoki null (rasmi yo'q)
+
+function picture(id, url) {
+  // Rasm ochilmasa ham odamcha qaytadi.
+  return el('img', { src: url, alt: '', onerror: (e) => e.target.replaceWith(person(id)) });
+}
+
+export function face(id, { own = false, off = false } = {}) {
+  const url = photos.get(id) || (own ? tg?.initDataUnsafe?.user?.photo_url : null);
+  return el('span', { class: off ? 'face off' : 'face', 'data-face': id, 'aria-hidden': 'true' }, url ? picture(id, url) : person(id));
+}
+
+// load(ids) -> [{ key, photo }]. Har bir odam bir marta so'raladi, ekran rasmni kutib turmaydi.
+export async function loadPhotos(ids, load) {
+  const wanted = ids.filter((id) => !photos.has(id));
+  for (const id of wanted) photos.set(id, null);
+  for (let i = 0; i < wanted.length; i += 10) {
+    const part = wanted.slice(i, i + 10);
+    try {
+      for (const { key, photo } of await load(part)) {
+        photos.set(key, photo);
+        if (!photo) continue;
+        for (const node of document.querySelectorAll(`[data-face="${key}"]`)) node.replaceChildren(picture(key, photo));
+      }
+    } catch {
+      for (const id of part) photos.delete(id); // keyingi safar qayta urinadi
+    }
+  }
+}
+
+export const tile = (title, i) => el('span', { class: `tile c${i % 4}`, 'aria-hidden': 'true' }, [...title.trim()][0]?.toUpperCase() ?? '?');
+export const badge = (n) => el('span', { class: `badge p${n}`, 'aria-hidden': 'true' }, String(n));
+
+// Telegram sarlavhasi va fonini ilova rangiga moslaydi.
+export function applyTheme() {
+  try {
+    tg?.setHeaderColor?.('#0b0d26');
+    tg?.setBackgroundColor?.('#0b0d26');
+    tg?.setBottomBarColor?.('#0b0d26');
+  } catch { /* eski Telegram versiyasi */ }
+}

@@ -6,6 +6,7 @@ import {
   countParticipants, createContest, deleteChat, getChat, getContest, getOpenContest, listChats,
   listFinished, moveContest, searchParticipants, setBanned, setChatRequired, updateContest,
 } from '../lib/store.js';
+import { getPhoto } from '../lib/photo.js';
 import { getBot, syncChat } from '../lib/telegram.js';
 import { resendAnnouncement } from '../lib/announce.js';
 
@@ -148,6 +149,12 @@ const actions = {
       id: p.user_id, name: p.first_name, username: p.username, score: p.score,
       invited: p.invited, subscribed: p.verified === 1, banned: p.banned === 1,
     }));
+  },
+
+  // Boshqaruvdagi ro'yxatlar uchun profil rasmlari, bir so'rovda 10 tagacha.
+  async photos(input) {
+    const ids = (Array.isArray(input.ids) ? input.ids : []).filter(Number.isSafeInteger).slice(0, 10);
+    return Promise.all(ids.map(async (id) => ({ key: id, photo: await getPhoto(id) })));
   },
 
   async setBanned(input) {
