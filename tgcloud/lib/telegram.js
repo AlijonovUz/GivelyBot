@@ -92,7 +92,7 @@ async function notifyInviter(contestId, inviterId, friendId) {
   try {
     await api.sendMessage({
       chat_id: inviterId,
-      text: `🎉 <b>${esc(name)}</b> taklifingiz bilan konkursga qo'shildi!\n\n📊 Ballingiz: <b>${inviter.score}</b>`,
+      text: `<b>${esc(name)}</b> taklifingiz bilan konkursga qo'shildi. Ballingiz: <b>${inviter.score}</b>`,
       parse_mode: 'HTML',
     });
   } catch (e) {

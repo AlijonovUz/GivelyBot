@@ -362,7 +362,7 @@ test('taklif hisoblanmasa sababi aytiladi, kutilayotgan do\'st ko\'rinadi', asyn
   assert.match(said(11).at(-1), /Sizni <b>U10<\/b> taklif qildi/);
   assert.equal((await app(10)).me.pending, 1);
   await start(11, 'ref_20');
-  assert.match(said(11).at(-1), /avvalroq<\/i> <b>U10/);
+  assert.match(said(11).at(-1), /avvalroq <b>U10/);
   await start(10, 'ref_11'); // halqa
   assert.equal(row(10).invited_by, null);
   await member(CH, 11, 'member');

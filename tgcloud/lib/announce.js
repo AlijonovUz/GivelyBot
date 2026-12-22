@@ -14,13 +14,15 @@ export function prizeLines(prizes) {
 
 function startText(c) {
   return [
-    `🎁 <b>${esc(c.title)}</b>\n<i>Konkurs boshlandi!</i>`,
+    `🎁 <b>${esc(c.title)}</b> boshlandi!`,
+    // Uzun tavsif yig'ilgan holda turadi, bossa ochiladi.
     c.description && (c.description.length > 300
       ? `<blockquote expandable>${esc(c.description)}</blockquote>` : esc(c.description)),
-    `🏆 <b>Sovrinlar</b>\n<blockquote>${prizeLines(c.prizes)}</blockquote>`,
-    "📌 <b>Qanday qatnashiladi</b>\n1. Pastdagi <b>Qatnashish</b> tugmasini bosing\n2. Kanallarga obuna bo'ling\n"
-      + "3. Havolangizni do'stlaringizga yuboring\n\n<u>Kim ko'p do'st taklif qilsa, o'sha yutadi.</u>",
-    `⏳ Tugaydi: <b>${formatTime(c.ends_at)}</b> <i>(Toshkent vaqti)</i>`,
+    `<b>Sovrinlar</b>\n${prizeLines(c.prizes)}`,
+    "<b>Qanday qatnashiladi</b>\n1. Pastdagi tugmani bosing\n2. Kanallarga obuna bo'ling\n"
+      + "3. Havolangizni do'stlaringizga yuboring",
+    "Kim ko'p do'st taklif qilsa, o'sha yutadi.",
+    `Tugaydi: <b>${formatTime(c.ends_at)}</b> (Toshkent vaqti)`,
   ].filter(Boolean).join('\n\n');
 }
 
@@ -28,14 +30,14 @@ function endText(c) {
   const winners = c.winners ?? [];
   const list = winners.map((w) => {
     const name = w.username ? `@${esc(w.username)}` : `<a href="tg://user?id=${w.userId}">${esc(w.name)}</a>`;
-    return `${place(w.place)} <b>${name}</b>, ${w.score} ta do'st${w.prize ? `\n🎁 <i>${esc(w.prize)}</i>` : ''}`;
+    return `${place(w.place)} ${name}, ${w.score} ta do'st${w.prize ? `: ${esc(w.prize)}` : ''}`;
   });
   return [
-    `🏁 <b>${esc(c.title)}</b>\n<i>Konkurs yakunlandi!</i>`,
+    `🏆 <b>${esc(c.title)}</b> yakunlandi!`,
     list.length
-      ? `🏆 <b>${list.length === 1 ? "G'olib" : "G'oliblar"}</b>\n<blockquote>${list.join('\n\n')}</blockquote>`
-      : "<i>Bu safar hech kim do'st taklif qilmadi, g'olib aniqlanmadi.</i>",
-    list.length ? '🎉 <b>Tabriklaymiz!</b>\n<i>Qatnashgan hammaga rahmat.</i>' : '',
+      ? `<b>${list.length === 1 ? "G'olib" : "G'oliblar"}</b>\n${list.join('\n')}`
+      : "Bu safar hech kim do'st taklif qilmadi, g'olib aniqlanmadi.",
+    list.length ? 'Tabriklaymiz!' : '',
   ].filter(Boolean).join('\n\n');
 }
 
@@ -51,7 +53,7 @@ async function post(contest, kind) {
       : { is_disabled: true },
     reply_markup: {
       inline_keyboard: [[{
-        text: start ? '🎁 Qatnashish' : "🏆 Natijalarni ko'rish",
+        text: start ? 'Qatnashish' : "Natijalarni ko'rish",
         url: `https://t.me/${bot.username}?start=join`,
       }]],
     },
@@ -69,7 +71,7 @@ export async function sendPreview(contest, userId) {
     score: top[i]?.score ?? contest.prizes.length - i,
     prize,
   }));
-  await api.sendMessage({ chat_id: userId, parse_mode: 'HTML', text: "👇 <b>Namuna</b>\n<i>Kanalga boshlanganda va tugaganda shu postlar o'zi chiqadi.</i>" });
+  await api.sendMessage({ chat_id: userId, parse_mode: 'HTML', text: "<b>Namuna.</b> Kanalga boshlanganda va tugaganda shu postlar o'zi chiqadi." });
   await api.sendMessage({ chat_id: userId, ...await post(contest, 'start') });
   await api.sendMessage({ chat_id: userId, ...await post({ ...contest, winners }, 'end') });
 }
