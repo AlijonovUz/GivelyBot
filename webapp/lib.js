@@ -92,7 +92,7 @@ export function linkify(text) {
     const label = part.replace(/[.,!?:;)'’]+$/, ''); // gap oxiridagi belgi havolaga kirmaydi
     const url = label.startsWith('@') ? `https://t.me/${label.slice(1)}` : label.startsWith('t.me/') ? `https://${label}` : label;
     const link = el('a', { href: url, rel: 'noopener', onclick: (e) => { e.preventDefault(); openLink(url); } });
-    link.textContent = label;
+    link.textContent = label.replace(/^https?:\/\/(www\.)?/, ''); // qisqa ko'rinsa, qatorga sig'adi
     return [link, part.slice(label.length)];
   });
 }
