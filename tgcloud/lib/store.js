@@ -42,7 +42,7 @@ export function getChat(chatId) {
 }
 
 export function listChats() {
-  return db.all('SELECT * FROM chats ORDER BY required DESC, title');
+  return db.all('SELECT * FROM chats WHERE username IS NOT NULL ORDER BY required DESC, title');
 }
 
 export async function setChatRequired(chatId, required) {
@@ -154,6 +154,15 @@ export async function moveContest(id, from, to) {
     { ':id': id, ':from': from, ':to': to },
   );
   return res.rowsAffected === 1;
+}
+
+// Hamma konkurs, ishtirokchi va foydalanuvchilarni o'chiradi. Qaytarib bo'lmaydi.
+// Avval konkurslar: shu payt kelgan so'rov yangi ball yoza olmaydi.
+export async function wipe(withChats) {
+  await db.run('DELETE FROM contests');
+  await db.run('DELETE FROM participants');
+  await db.run('DELETE FROM users');
+  if (withChats) await db.run('DELETE FROM chats');
 }
 
 // ---------- Ishtirokchilar ----------

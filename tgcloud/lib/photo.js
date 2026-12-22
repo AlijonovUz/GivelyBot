@@ -1,4 +1,4 @@
-// Profil rasmini Mini App ko'rsata oladigan data URL ko'rinishida beradi.
+// Profil va kanal rasmini Mini App ko'rsata oladigan data URL ko'rinishida beradi.
 // Telegram'ning fayl havolasida bot tokeni bo'ladi, shuning uchun havola emas, rasmning o'zi yuboriladi.
 import { api, cache } from 'sdk';
 
@@ -16,20 +16,30 @@ export function toBase64(bytes) {
   return out;
 }
 
-// Rasm yo'q yoki maxfiylik sozlamasi bilan yopilgan bo'lsa null.
-export async function getPhoto(userId) {
-  const key = `photo:${userId}`;
+// findFile() rasmning file_id sini beradi. Rasm yo'q bo'lsa null qaytadi va bir soat eslab qolinadi.
+async function cached(key, findFile) {
   const hit = await cache.get(key);
   if (hit !== null) return hit || null;
   try {
-    const { photos } = await api.getUserProfilePhotos({ user_id: userId, limit: 1 });
-    const smallest = photos[0]?.[0];
-    const bytes = smallest ? await api.getFileContent(smallest.file_id) : null;
+    const fileId = await findFile();
+    const bytes = fileId ? await api.getFileContent(fileId) : null;
     const url = bytes && bytes.length <= MAX_BYTES ? `data:image/jpeg;base64,${toBase64(bytes)}` : '';
     await cache.set(key, url, { ttl: url ? 86400 : 3600 });
     return url || null;
   } catch (e) {
-    console.warn('profil rasmi olinmadi', userId, e.description ?? e.message);
+    console.warn('rasm olinmadi', key, e.description ?? e.message);
     return null;
   }
+}
+
+// Rasm yo'q yoki maxfiylik sozlamasi bilan yopilgan bo'lsa null.
+export function getPhoto(userId) {
+  return cached(`photo:${userId}`, async () => {
+    const { photos } = await api.getUserProfilePhotos({ user_id: userId, limit: 1 });
+    return photos[0]?.[0]?.file_id;
+  });
+}
+
+export function getChatPhoto(chatId) {
+  return cached(`chatphoto:${chatId}`, async () => (await api.getChat({ chat_id: chatId })).photo?.small_file_id);
 }

@@ -1,5 +1,5 @@
 import {
-  action, applyTheme, badge, call, el, face, icon, loadPhotos, openTelegram, showTime, tg, tile, toast,
+  action, adBanner, applyTheme, badge, call, el, face, icon, loadPhotos, openTelegram, showTime, tg, tile, toast,
 } from './lib.js';
 import { showAdmin } from './admin.js';
 
@@ -190,8 +190,8 @@ function gate(channels) {
   return el('section', { class: 'card' },
     el('h2', {}, "Avval kanallarga obuna bo'ling"),
     el('p', { class: 'muted' }, 'Shundan keyin shaxsiy taklif havolangiz ochiladi.'),
-    el('ul', { class: 'lines', style: 'margin-top:6px' }, channels.map((c, i) => el('li', {},
-      tile(c.title, i), el('span', { class: 'grow' }, c.title),
+    el('ul', { class: 'lines', style: 'margin-top:6px' }, channels.map((c) => el('li', {},
+      tile(c.key, c.title), el('span', { class: 'grow' }, c.title),
       c.url && el('button', { type: 'button', class: 'small', onclick: () => openTelegram(c.url) }, "Obuna bo'lish")))));
 }
 
@@ -209,7 +209,7 @@ function info(c) {
 }
 
 const bar = (...buttons) => el('div', { class: 'bar' }, el('div', {}, buttons));
-const page = (withBar, ...blocks) => el('div', { class: withBar ? 'page above-bar' : 'page' }, blocks.flat(2));
+const page = (withBar, ...blocks) => el('div', { class: withBar ? 'page above-bar' : 'page' }, blocks.flat(2).filter(Boolean));
 
 const check = action(async () => {
   const s = await load(true);
@@ -229,7 +229,7 @@ function share(s) {
 
 // ---------- Ekranlar ----------
 
-function finished(c) {
+function finished(c, ad) {
   const winners = c.winners ?? [];
   return [
     stage({
@@ -238,29 +238,33 @@ function finished(c) {
       title: !winners.length ? "G'olib aniqlanmadi" : winners.length === 1 ? "G'olib aniqlandi!" : "G'oliblar aniqlandi!",
       note: `${showTime(c.endsAt)} da yakunlandi`,
     }),
-    page(false, racers(winners, c.prizes, null, true),
+    page(false, racers(winners, c.prizes, null, true), ad,
       el('p', { class: 'muted', style: 'text-align:center' }, "Keyingi konkurs boshlanganda kanalda e'lon qilamiz."), info(c)),
   ];
 }
 
 function screen(s) {
   const c = s.contest;
-  if (!c) return s.last ? finished(s.last) : [stage({ title: "Hozir konkurs yo'q", note: "Yangisi boshlanganda kanalda e'lon qilamiz." })];
+  const ad = s.ad && adBanner(s.ad);
+  if (!c) {
+    return s.last ? finished(s.last, ad)
+      : [stage({ title: "Hozir konkurs yo'q", note: "Yangisi boshlanganda kanalda e'lon qilamiz." }), page(false, ad)];
+  }
   if (c.status === 'scheduled') {
     return [prizeStage(c), page(false,
-      el('h2', { id: 'count-title', style: 'text-align:center' }, 'Boshlanishiga qoldi'), bigClock(c.startsAt), info(c))];
+      el('h2', { id: 'count-title', style: 'text-align:center' }, 'Boshlanishiga qoldi'), bigClock(c.startsAt), ad, info(c))];
   }
   if (c.status !== 'active' || !('subscribed' in s)) {
-    return [stage({ top: c.title, image: 'cup', title: "G'oliblar aniqlanmoqda", note: 'Obunalar qayta tekshirilyapti. Natija kanalda va shu yerda chiqadi.' })];
+    return [stage({ top: c.title, image: 'cup', title: "G'oliblar aniqlanmoqda", note: 'Obunalar qayta tekshirilyapti. Natija kanalda va shu yerda chiqadi.' }), page(false, ad)];
   }
   const people = el('p', { class: 'muted', style: 'text-align:center' }, `${s.participants} kishi qatnashyapti`);
   if (!s.subscribed) {
     return [prizeStage(c, chipClock(c.endsAt)),
-      page(true, gate(s.channels), racers(s.top, c.prizes), info(c), people),
+      page(true, gate(s.channels), ad, racers(s.top, c.prizes), info(c), people),
       bar(el('button', { type: 'button', class: 'hot', onclick: check }, icon('check'), 'Obunani tekshirish'))];
   }
   return [prizeStage(c, chipClock(c.endsAt)),
-    page(true, standing(s), racers(s.top, c.prizes, s.me.banned ? null : s.me), info(c), people),
+    page(true, standing(s), ad, racers(s.top, c.prizes, s.me.banned ? null : s.me), info(c), people),
     bar(el('button', { type: 'button', class: 'hot', onclick: () => share(s) }, icon('send'), "Do'st taklif qilish"),
       el('button', { type: 'button', class: 'square', 'aria-label': 'Havolani nusxalash', onclick: () => copyLink(s.link) }, icon('copy')))];
 }
@@ -285,6 +289,7 @@ async function load(force = false) {
   if (json !== lastJson) render(s);
   lastJson = json;
   loadPhotos((s.top ?? s.last?.winners ?? []).slice(0, 10).map((u) => u.key), () => call('photos'));
+  loadPhotos((s.channels ?? []).map((c) => c.key), (ids) => call('chatPhotos', { ids }));
   return s;
 }
 
@@ -311,6 +316,12 @@ async function boot() {
       bar(el('button', { type: 'button', class: 'hot', onclick: boot }, 'Qayta urinish')));
   }
 }
+
+// Bitta bo'lim ochilsa, avval ochilgani yopiladi (admin paneldagi Tarix'da ham).
+document.addEventListener('toggle', (e) => {
+  if (e.target.tagName !== 'DETAILS' || !e.target.open) return;
+  for (const d of e.target.closest('main').querySelectorAll('details[open]')) if (d !== e.target) d.open = false;
+}, true); // toggle hodisasi yuqoriga ko'tarilmaydi, shuning uchun capture
 
 applyTheme();
 tg?.ready();

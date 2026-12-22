@@ -17,7 +17,7 @@ Node.js 18+ kerak (`npm test` uchun 22.15+).
    `setup` ketma-ket login (token so'raydi), push va migrate qiladi.
 3. `push` chiqargan Mini App manzili `tgcloud/lib/config.js` dagi `MINI_APP_URL` bilan bir xilligini tekshiring. Farq qilsa, almashtirib qayta push qiling.
 4. Botga `/admin` yozing. Boshqaruv bo'limida:
-   - botni kanallarga admin qiling (post yozish va taklif havolasi huquqi bilan);
+   - botni ochiq (@username bor) kanallarga admin qiling, e'lon kanalida post yozish huquqi kerak;
    - kerakli kanallarni "Majburiy qilish" bilan belgilang;
    - konkurs yarating.
 
@@ -40,8 +40,9 @@ Bunda `npm run setup` kerak emas. Kodni faqat repo orqali o'zgartiring: `--force
 | `tgcloud/lib/telegram.js` | Obunani tekshirish, kanal ulash |
 | `tgcloud/lib/lifecycle.js` | Boshlash, tugatish, g'oliblarni aniqlash (cron'siz ham ishlaydi) |
 | `tgcloud/lib/announce.js` | Kanal e'lonlari |
+| `tgcloud/lib/ads.js` | Reklama matni: bot javoblari tagida va ilova bannerida |
 | `tgcloud/handlers/` | Bot xabarlari, kanalga kirish-chiqish |
-| `tgcloud/endpoints/` | Mini App API: `state`, `photos`, `admin` |
+| `tgcloud/endpoints/` | Mini App API: `state`, `photos`, `chatPhotos`, `admin` |
 | `tgcloud/tasks/` | `tick` holatni vaqtga qarab yurgizadi, `finalize` yakuniy tekshiruv |
 | `webapp/` | Mini App, build kerak emas |
 

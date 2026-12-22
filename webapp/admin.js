@@ -1,15 +1,16 @@
 import {
-  action, badge, call, confirmDialog, el, face, icon, loadPhotos, openTelegram, showTime, tile, toInput, toast,
+  action, adBanner, badge, call, confirmDialog, el, face, icon, loadPhotos, openTelegram, showTime, tile, toInput, toast,
 } from './lib.js';
-import { addDays, chatField, dateField, nextHour } from './picker.js';
+import { addDays, chatField, dateField, nextHour, sheet } from './picker.js';
 
 let root;
 let data;
 let pane = 'contest';
 let editing = false;
-let form = null; // yarim to'ldirilgan forma bo'limlar orasida yo'qolmaydi
+let draft = null; // yarim to'ldirilgan forma bo'limlar orasida yo'qolmaydi
 
 const send = (name, input = {}) => call('admin', { action: name, ...input });
+const askChatPhotos = () => loadPhotos(data.chats.map((c) => c.id), (part) => send('chatPhotos', { ids: part }));
 const askPhotos = (ids) => loadPhotos(ids, (part) => send('photos', { ids: part }));
 
 async function apply(name, input, message) {
@@ -23,7 +24,7 @@ export async function showAdmin(node) {
   if (!data) root.replaceChildren(el('div', { class: 'page' }, el('div', { class: 'ghost' }), el('div', { class: 'ghost' })));
   try {
     const fresh = await send('overview');
-    if (JSON.stringify(fresh.contest) !== JSON.stringify(data?.contest)) form = null;
+    if (JSON.stringify(fresh.contest) !== JSON.stringify(data?.contest)) draft = null;
     data = fresh;
     render();
   } catch (e) {
@@ -144,7 +145,7 @@ function buildForm() {
       prizes: Array.from({ length: count }, (_, i) => prizes[i] ?? ''),
       announceChatId: channel.value,
     });
-    form = null;
+    draft = null;
     editing = false;
     render();
     scrollTo(0, 0);
@@ -163,13 +164,13 @@ function buildForm() {
       prizeBox),
     channel.node,
     el('button', { type: 'submit', class: 'hot wide' }, c ? "O'zgarishlarni saqlash" : 'Konkursni yaratish'),
-    c && el('button', { type: 'button', class: 'wide', onclick: () => { editing = false; form = null; render(); } }, 'Orqaga'),
+    c && el('button', { type: 'button', class: 'wide', onclick: () => { editing = false; draft = null; render(); } }, 'Orqaga'),
     c && el('button', {
       type: 'button',
       class: 'ban wide',
       onclick: action(async () => {
         if (await confirmDialog("Konkurs bekor qilinsinmi? G'oliblar aniqlanmaydi, qaytarib bo'lmaydi.")) {
-          form = null;
+          draft = null;
           editing = false;
           await apply('cancelContest', { id: c.id }, 'Konkurs bekor qilindi');
         }
@@ -182,9 +183,9 @@ function buildForm() {
 function contestPane() {
   const c = data.contest;
   if (c && (!editing || c.status === 'finishing')) return contestHome();
-  form ??= buildForm();
-  form.drawChannels();
-  return [head(c ? 'Tahrirlash' : 'Yangi konkurs'), form.node];
+  draft ??= buildForm();
+  draft.drawChannels();
+  return [head(c ? 'Tahrirlash' : 'Yangi konkurs'), draft.node];
 }
 
 // ---------- Ishtirokchilar ----------
@@ -230,23 +231,30 @@ function peoplePane() {
 
 function chatsPane() {
   const input = el('input', { name: 'chat', placeholder: '@kanal', autocomplete: 'off', required: true });
-  const chat = (c, i) => el('li', { class: 'racer' }, tile(c.title, i),
+  const locked = ['active', 'finishing'].includes(data.contest?.status);
+  const toggle = async (c) => {
+    if (locked && !await confirmDialog("Obuna majburiyligi olib tashlansinmi? Konkurs tugaguncha qayta yoqib bo'lmaydi.")) return;
+    await apply('setRequired', { chatId: c.id, required: !c.required });
+  };
+  const chat = (c) => el('li', { class: 'racer' }, tile(c.id, c.title),
     el('span', { class: 'grow' }, el('b', {}, c.title),
-      el('small', { class: !c.botAdmin && 'warn' }, !c.botAdmin ? 'Bot admin emas' : c.required ? 'Obuna majburiy' : 'Majburiy emas')),
+      el('small', { class: !c.botAdmin && 'warn' }, !c.botAdmin ? 'Bot admin emas' : `@${c.username}, ${c.required ? 'majburiy' : 'majburiy emas'}`)),
     el('button', {
       type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(c.required), 'aria-label': `${c.title}: obuna majburiy`,
-      onclick: action(() => apply('setRequired', { chatId: c.id, required: !c.required })),
+      disabled: locked && !c.required,
+      onclick: action(() => toggle(c)),
     }));
   return [
     head('Kanallar'),
     el('p', { class: 'muted' }, "Yoqilgan kanallarga obuna bo'lmagan odam konkursga kira olmaydi."),
+    locked && el('p', { class: 'warn', style: 'font-size:15px' }, "Konkurs davom etyapti: yangi majburiy kanal qo'shib bo'lmaydi, u tugagach yoqasiz."),
     data.chats.length > 0 && el('ul', { class: 'racers' }, data.chats.map(chat)),
     el('section', { class: 'card stack' },
       el('h2', {}, "Kanal qo'shish"),
-      el('p', { class: 'muted', style: 'margin-top:4px' }, "Botni kanalingizga admin qiling, kanal shu yerda paydo bo'ladi."),
+      el('p', { class: 'muted', style: 'margin-top:4px' }, "Botni ochiq kanalingizga admin qiling, kanal shu yerda paydo bo'ladi. Yopiq kanallar ulanmaydi."),
       el('button', {
         type: 'button', class: 'hot wide',
-        onclick: () => openTelegram(`https://t.me/${data.bot}?startchannel&admin=post_messages+invite_users`),
+        onclick: () => openTelegram(`https://t.me/${data.bot}?startchannel&admin=post_messages`),
       }, icon('plus'), 'Botni admin qilish'),
       el('form', { onsubmit: action(() => apply('addChat', { chat: input.value }, "Kanal qo'shildi")) },
         field("Bot allaqachon admin bo'lsa, kanal nomini yozing", input),
@@ -254,12 +262,89 @@ function chatsPane() {
   ];
 }
 
+// ---------- Reklama ----------
+
+function adsPane() {
+  const box = el('div', { class: 'page', style: 'padding:0' }, el('div', { class: 'ghost' }));
+
+  function draw(saved) {
+    let { enabled } = saved;
+    const text = el('textarea', { maxlength: 200, required: true, value: saved.text, placeholder: "Masalan: Chatly bilan do'koningizni avtomatlashtiring" });
+    const url = el('input', { maxlength: 300, autocapitalize: 'none', value: saved.buttonUrl, placeholder: '@kanal yoki https://sayt.uz' });
+    const label = el('input', { maxlength: 30, value: saved.buttonText, placeholder: 'Batafsil' });
+    const preview = el('div', {});
+    const show = () => preview.replaceChildren(adBanner({
+      text: text.value.trim() || 'Reklama matni shu yerda turadi', buttonUrl: url.value.trim() && '#', buttonText: label.value.trim(),
+    }));
+    for (const input of [text, url, label]) input.addEventListener('input', show);
+    // Namunadagi tugma hech qayerga olib bormaydi.
+    preview.addEventListener('click', (e) => { e.stopPropagation(); }, true);
+    show();
+    const toggle = el('button', {
+      type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(enabled), 'aria-label': "Reklamani ko'rsatish",
+      onclick: () => { enabled = !enabled; toggle.setAttribute('aria-checked', String(enabled)); },
+    });
+    box.replaceChildren(preview, el('form', {
+      class: 'stack',
+      onsubmit: action(async () => {
+        const ad = await send('saveAd', { text: text.value, buttonUrl: url.value, buttonText: label.value, enabled });
+        draw(ad);
+        toast(ad.enabled ? "Reklama yoqildi, namunasi botda" : "Saqlandi, reklama o'chiq");
+      }),
+    },
+    el('div', { class: 'racer' }, el('span', { class: 'grow', style: 'padding-left:8px' }, el('b', {}, "Reklamani ko'rsatish"),
+      el('small', {}, 'Ilovada va bot javoblarida')), toggle),
+    field('Matn', text), field('Havola (shart emas)', url), field('Tugma matni', label),
+    el('button', { type: 'submit', class: 'hot wide' }, 'Saqlash')));
+  }
+  send('ad').then(draw).catch((e) => toast(e.message));
+
+  return [
+    head('Reklama'),
+    el('p', { class: 'muted' }, 'Hech kimga alohida xabar bormaydi: reklama ilovada banner, botda esa javoblar tagida turadi.'),
+    box,
+  ];
+}
+
 // ---------- Tarix ----------
+
+// Qaytarib bo'lmaydi, shuning uchun so'z yozib tasdiqlanadi.
+function openWipe() {
+  let withChats = false;
+  const submit = el('button', { type: 'submit', class: 'hot wide', disabled: true }, 'Hammasini tozalash');
+  const word = el('input', {
+    autocomplete: 'off', autocapitalize: 'none', placeholder: 'tozalash',
+    oninput: () => { submit.disabled = word.value.trim().toLowerCase() !== 'tozalash'; },
+  });
+  const toggle = el('button', {
+    type: 'button', class: 'switch', role: 'switch', 'aria-checked': 'false', 'aria-label': "Kanallarni ham o'chirish",
+    onclick: () => { withChats = !withChats; toggle.setAttribute('aria-checked', String(withChats)); },
+  });
+  const form = el('form', { class: 'stack' },
+    data.contest && el('p', { class: 'warn' }, `"${data.contest.title}" konkursi ham g'oliblarsiz o'chadi.`),
+    el('p', {}, "Hamma konkurs, g'oliblar tarixi, ishtirokchilar va ballar o'chadi. Qaytarib bo'lmaydi."),
+    el('div', { class: 'racer' }, el('span', { class: 'grow', style: 'padding-left:8px' }, el('b', {}, "Kanallarni ham o'chirish"),
+      el('small', {}, "O'chirilsa, qaytadan ulaysiz")), toggle),
+    field('Tasdiqlash uchun "tozalash" deb yozing', word),
+    submit);
+  const dialog = sheet("Ma'lumotlarni tozalash", form);
+  form.addEventListener('submit', action(async () => {
+    dialog.close();
+    editing = false;
+    draft = null;
+    await apply('wipe', { confirm: 'tozalash', withChats }, "Ma'lumotlar tozalandi");
+  }));
+}
+
+const wipeCard = () => el('section', { class: 'card' },
+  el('h2', {}, "Ma'lumotlarni tozalash"),
+  el('p', { class: 'muted', style: 'margin:4px 0 12px' }, "Sinov konkurslari va ishtirokchilarini o'chirib, botni toza holatdan boshlash uchun."),
+  el('button', { type: 'button', class: 'ban wide', onclick: openWipe }, 'Tozalash'));
 
 function historyPane() {
   if (!data.history.length) {
     return [head('Tarix'), el('section', { class: 'card' }, el('h2', {}, "Hali yakunlangan konkurs yo'q"),
-      el('p', { class: 'muted' }, "Tugagan konkurslar va g'oliblar shu yerda saqlanadi."))];
+      el('p', { class: 'muted' }, "Tugagan konkurslar va g'oliblar shu yerda saqlanadi.")), wipeCard()];
   }
   return [head('Tarix'), data.history.map((c) => el('details', {
     ontoggle: (e) => { if (e.target.open) askPhotos(c.winners.map((w) => w.userId)); },
@@ -271,7 +356,7 @@ function historyPane() {
       el('span', { class: 'grow' }, `${w.place}. ${w.name}`, el('small', {}, [handle(w), w.prize].filter(Boolean).join(', '))),
       el('span', { class: 'num' }, String(w.score)))))
     : el('p', { class: 'prose' }, "G'olib aniqlanmadi."),
-  c.endAnnounced === 2 && el('div', { class: 'prose' }, resendButton(c.id, 'end'))))];
+  c.endAnnounced === 2 && el('div', { class: 'prose' }, resendButton(c.id, 'end')))), wipeCard()];
 }
 
 // ---------- Umumiy ----------
@@ -280,10 +365,12 @@ const PANES = {
   contest: ['Konkurs', 'cup', contestPane],
   people: ['Odamlar', 'users', peoplePane],
   chats: ['Kanallar', 'channel', chatsPane],
+  ads: ['Reklama', 'megaphone', adsPane],
   history: ['Tarix', 'history', historyPane],
 };
 
 function render() {
+  askChatPhotos();
   root.replaceChildren(
     el('div', { class: 'page' }, PANES[pane][2]().flat()),
     el('nav', { class: 'dock', 'aria-label': "Boshqaruv bo'limlari" }, Object.entries(PANES).map(([key, [label, image]]) => el('button', {

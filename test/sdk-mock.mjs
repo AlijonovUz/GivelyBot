@@ -57,8 +57,7 @@ const methods = {
     const n = tg.photos.has(user_id) ? 1 : 0;
     return { total_count: n, photos: n ? [[{ file_id: `f${user_id}` }, { file_id: 'katta' }]] : [] };
   },
-  getFileContent: (id) => tg.photos.get(Number(id.slice(1))),
-  createChatInviteLink: () => ({ invite_link: 'https://t.me/+private' }),
+  getFileContent: (id) => id === 'chat' ? Uint8Array.from([1, 2, 3]) : tg.photos.get(Number(id.slice(1))),
 };
 // Telegram kabi: teglari noto'g'ri yoki juda uzun xabarni qabul qilmaydi.
 const TAGS = new Set(['b', 'i', 'u', 's', 'a', 'code', 'pre', 'blockquote', 'tg-spoiler']);
@@ -93,6 +92,12 @@ export const cache = {
   async get(k) { return store.get(k) ?? null; },
   async set(k, v) { store.set(k, v); return true; },
   async add(k, v) { if (store.has(k)) return false; store.set(k, v); return true; },
+};
+const persistent = new Map();
+export const kv = {
+  async get(k) { return persistent.get(k) ?? null; },
+  async set(k, v) { persistent.set(k, structuredClone(v)); return true; },
+  clear: () => persistent.clear(),
 };
 export const queue = [];
 export const tasks = { async enqueue(name, input = {}, opts = {}) { queue.push({ name, input, opts }); } };

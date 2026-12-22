@@ -1,5 +1,6 @@
 import { api } from 'sdk';
 import { saveUser } from '../lib/store.js';
+import { sendWithAd } from '../lib/ads.js';
 import { homeView, topView } from '../lib/views.js';
 
 export default async function (query) {
@@ -19,11 +20,11 @@ export default async function (query) {
   await api.answerCallbackQuery({ callback_query_id: query.id, ...(notice && { text: notice }) });
   if (!query.message) return;
   try {
-    await api.editMessageText({
+    await sendWithAd(view, (body) => api.editMessageText({
       chat_id: query.message.chat.id,
       message_id: query.message.message_id,
-      ...view,
-    });
+      ...body,
+    }));
   } catch (e) {
     // Matn o'zgarmagan bo'lsa Telegram 400 qaytaradi, bu xato emas.
     if (!/message is not modified/i.test(e.description ?? '')) throw e;

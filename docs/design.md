@@ -10,7 +10,7 @@ Referral konkurs boti. Kim ko'p do'st taklif qilsa, o'sha g'olib. Bot ko'p marta
 - Botni avval havolasiz ochgan, lekin obunasi tasdiqlanmagan odamni keyin taklif qilish mumkin.
 - Reytingda turish uchun ishtirokchining o'zi ham obuna bo'lishi kerak.
 - Ball teng bo'lsa, shu natijaga oldin yetgan yuqori turadi.
-- Konkurs o'rtasida qo'shilgan kanal faqat shundan keyin qo'shilganlar uchun majburiy. Aks holda eski ishtirokchilar o'zi bilmagan holda ball yo'qotardi.
+- Konkurs davom etayotganda majburiy kanal qo'shib bo'lmaydi, olib tashlasa bo'ladi.
 - Bir vaqtda bitta konkurs (rejalashtirilgan, faol yoki yakunlanayotgan).
 
 ## Holatlar

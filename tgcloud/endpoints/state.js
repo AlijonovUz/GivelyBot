@@ -6,6 +6,7 @@ import {
   countParticipants, countPending, getActiveContest, getLastFinished, getOpenContest,
   getRank, getTop, joinContest, requiredChats, saveUser,
 } from '../lib/store.js';
+import { getAd } from '../lib/ads.js';
 import { advanceQuietly } from '../lib/lifecycle.js';
 import { refLink, refreshParticipant } from '../lib/telegram.js';
 
@@ -25,7 +26,12 @@ export default async function (input, ctx) {
   const user = ctx.initData.user;
   await saveUser(user);
   await advanceQuietly();
-  const base = { now: now(), isAdmin: isAdmin(user.id) };
+  const ad = await getAd();
+  const base = {
+    now: now(),
+    isAdmin: isAdmin(user.id),
+    ad: ad && { text: ad.text, buttonText: ad.buttonText, buttonUrl: ad.buttonUrl },
+  };
 
   const contest = await getActiveContest();
   if (!contest) {
@@ -54,7 +60,7 @@ export default async function (input, ctx) {
     participants: await countParticipants(contest.id),
     subscribed: me.verified === 1,
     unknown,
-    channels: me.verified ? [] : missing.map((c) => ({ title: c.title, url: c.url })),
+    channels: me.verified ? [] : missing.map((c) => ({ key: c.chat_id, title: c.title, url: c.url })),
     link: me.verified ? await refLink(user.id) : null,
     me: { score: me.score, rank: await getRank(me), pending: await countPending(contest.id, user.id), banned: me.banned === 1 },
     top: top.map((u) => ({ key: u.key, name: u.first_name, score: u.score, me: u.user_id === user.id })),

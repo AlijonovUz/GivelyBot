@@ -72,6 +72,18 @@ export function openTelegram(url) {
   else window.open(url, '_blank', 'noopener');
 }
 
+// Reklama banneri. Reklama ekani doim yozilib turadi.
+export const adBanner = (ad) => el('section', { class: 'ad' },
+  el('img', { src: 'img/coin.webp', alt: '' }),
+  el('span', { class: 'ad-label' }, 'Reklama'),
+  el('p', {}, ad.text),
+  ad.buttonUrl && el('button', { type: 'button', class: 'small', onclick: () => openLink(ad.buttonUrl) }, ad.buttonText || 'Batafsil'));
+
+function openLink(url) {
+  if (/^https:\/\/t\.me\//.test(url) || !tg?.openLink) openTelegram(url);
+  else tg.openLink(url);
+}
+
 const tashkent = (unix) => new Date((unix + 5 * 3600) * 1000).toISOString();
 // Toshkent vaqti: "2027-01-01T10:00" (input uchun) va "01.01.2027 10:00" (ko'rsatish uchun)
 export const toInput = (unix) => tashkent(unix).slice(0, 16);
@@ -95,6 +107,7 @@ const ICONS = {
   users: '<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c.5-4 3-6 6.500-6s6 2 6.500 6M16 5a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .8 3.200 2.600 3.500 5.500"/>',
   channel: '<path d="M4 10v4a1 1 0 0 0 1 1h3l8 4V5L8 9H5a1 1 0 0 0-1 1zM19 9.500a4 4 0 0 1 0 5"/>',
   history: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/>',
+  megaphone: '<path d="M12 20.500a8.500 8.500 0 1 0-7.600-4.700L3.500 20.500l4.700-.900a8.500 8.500 0 0 0 3.800.900zM8.500 10.500h7M8.500 14h4.500"/>',
   search: '<circle cx="11" cy="11" r="6.500"/><path d="m20 20-4.300-4.300"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
@@ -129,14 +142,12 @@ function person(id) {
 
 const photos = new Map(); // id -> rasm manzili yoki null (rasmi yo'q)
 
-function picture(id, url) {
-  // Rasm ochilmasa ham odamcha qaytadi.
-  return el('img', { src: url, alt: '', onerror: (e) => e.target.replaceWith(person(id)) });
-}
+// Rasm ochilmasa, o'rniga zaxira ko'rinish (odamcha yoki harf) qaytadi.
+const picture = (url, spare) => el('img', { src: url, alt: '', onerror: (e) => e.target.replaceWith(...spare) });
 
 export function face(id, { own = false, off = false } = {}) {
   const url = photos.get(id) || (own ? tg?.initDataUnsafe?.user?.photo_url : null);
-  return el('span', { class: off ? 'face off' : 'face', 'data-face': id, 'aria-hidden': 'true' }, url ? picture(id, url) : person(id));
+  return el('span', { class: off ? 'face off' : 'face', 'data-face': id, 'aria-hidden': 'true' }, url ? picture(url, [person(id)]) : person(id));
 }
 
 // load(ids) -> [{ key, photo }]. Har bir odam bir marta so'raladi, ekran rasmni kutib turmaydi.
@@ -149,7 +160,7 @@ export async function loadPhotos(ids, load) {
       for (const { key, photo } of await load(part)) {
         photos.set(key, photo);
         if (!photo) continue;
-        for (const node of document.querySelectorAll(`[data-face="${key}"]`)) node.replaceChildren(picture(key, photo));
+        for (const node of document.querySelectorAll(`[data-face="${key}"]`)) node.replaceChildren(picture(photo, [...node.childNodes]));
       }
     } catch {
       for (const id of part) photos.delete(id); // keyingi safar qayta urinadi
@@ -157,7 +168,13 @@ export async function loadPhotos(ids, load) {
   }
 }
 
-export const tile = (title, i) => el('span', { class: `tile c${i % 4}`, 'aria-hidden': 'true' }, [...title.trim()][0]?.toUpperCase() ?? '?');
+// Kanal belgisi: rasmi, bo'lmasa nomining bosh harfi. Rangi nomidan kelib chiqadi, hamma joyda bir xil.
+export function tile(id, title) {
+  const letter = [...title.trim()][0]?.toUpperCase() ?? '?';
+  const color = [...title].reduce((sum, c) => sum + c.codePointAt(0), 0) % 4;
+  const url = photos.get(id);
+  return el('span', { class: `tile c${color}`, 'data-face': id, 'aria-hidden': 'true' }, url ? picture(url, [letter]) : letter);
+}
 export const badge = (n) => el('span', { class: `badge p${n}`, 'aria-hidden': 'true' }, String(n));
 
 // Telegram sarlavhasi va fonini ilova rangiga moslaydi.

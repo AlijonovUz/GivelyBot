@@ -2,6 +2,7 @@ import { api } from 'sdk';
 import { isAdmin, MINI_APP_URL } from '../lib/config.js';
 import { parseRef } from '../lib/util.js';
 import { saveUser } from '../lib/store.js';
+import { sendWithAd } from '../lib/ads.js';
 import { homeView, topView } from '../lib/views.js';
 
 export default async function (message) {
@@ -25,8 +26,8 @@ export default async function (message) {
       }
       : { text: "Avval <code>lib/config.js</code> faylida <code>MINI_APP_URL</code> ni to'ldiring va push qiling.", parse_mode: 'HTML' });
   }
-  if (command === '/top') return reply(await topView(userId));
+  if (command === '/top') return sendWithAd(await topView(userId), reply);
 
   const { view } = await homeView(userId, command === '/start' ? parseRef(payload) : null);
-  return reply(view);
+  return sendWithAd(view, reply);
 }

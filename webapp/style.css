@@ -264,3 +264,19 @@ summary, label { -webkit-tap-highlight-color: transparent; }
 /* Yozish maydonlari va taklif havolasi oddiydek belgilanadi. */
 input, textarea { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 .mine-link span { -webkit-user-select: all; user-select: all; -webkit-touch-callout: default; }
+
+.tile { overflow: hidden; }
+.tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.tile:has(img) { box-shadow: none; }
+
+.dock { gap: 2px; }
+.dock button { font-size: 12px; }
+.dock button[aria-current="page"] { font-size: 12px; }
+.switch:disabled { opacity: .35; }
+
+/* Reklama banneri */
+.ad { position: relative; overflow: hidden; padding: 16px 92px 16px 18px; border-radius: 26px; background: linear-gradient(120deg, #3f6bff, #6a35e8 60%, #a42bd1); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 14px 30px rgba(70, 60, 220, .3); }
+.ad img { position: absolute; right: -14px; top: 50%; width: 96px; transform: translateY(-50%) rotate(14deg); filter: drop-shadow(0 12px 14px rgba(20, 0, 60, .45)); }
+.ad-label { display: inline-block; padding: 2px 9px; border-radius: 10px; background: rgba(12, 6, 50, .4); font-size: 13px; line-height: 19px; }
+.ad p { margin-top: 8px; font-weight: 600; line-height: 1.35; white-space: pre-line; overflow-wrap: anywhere; }
+.ad button { margin-top: 12px; background: #fff; color: #2b1a78; box-shadow: none; }

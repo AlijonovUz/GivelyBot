@@ -20,7 +20,7 @@ function label(value) {
 const tick = () => tg?.HapticFeedback?.selectionChanged();
 
 // <dialog> fokusni o'zi ushlab turadi, Esc va fonni bosish yopadi.
-function sheet(title, ...content) {
+export function sheet(title, ...content) {
   const dialog = el('dialog', { class: 'sheet', 'aria-label': title },
     el('div', { class: 'sheet-body' },
       el('div', { class: 'sheet-head' }, el('h2', {}, title),
@@ -143,11 +143,11 @@ export function chatField({ name, value = null, options, onEmpty }) {
   const field = { value, node: null, draw: null };
   const { node, show } = control(name, 'channel', () => {
     if (!options().length) { onEmpty(); return; }
-    const dialog = sheet(name, el('div', { class: 'choices' }, options().map((o, i) => el('button', {
+    const dialog = sheet(name, el('div', { class: 'choices' }, options().map((o) => el('button', {
       type: 'button',
       'aria-pressed': String(o.id === field.value),
       onclick: () => { field.value = o.id; field.draw(); tick(); dialog.close(); },
-    }, tile(o.title, i), el('span', { class: 'grow' }, o.title), o.id === field.value && icon('check')))));
+    }, tile(o.id, o.title), el('span', { class: 'grow' }, o.title), o.id === field.value && icon('check')))));
   });
   field.node = node;
   field.draw = () => {

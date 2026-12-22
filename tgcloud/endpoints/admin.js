@@ -4,11 +4,12 @@ import { isAdmin, MAX_WINNERS } from '../lib/config.js';
 import { now, parseLocalTime } from '../lib/util.js';
 import {
   countParticipants, createContest, deleteChat, getChat, getContest, getOpenContest, listChats,
-  listFinished, moveContest, searchParticipants, setBanned, setChatRequired, updateContest,
+  listFinished, moveContest, searchParticipants, setBanned, setChatRequired, updateContest, wipe,
 } from '../lib/store.js';
-import { getPhoto } from '../lib/photo.js';
+import { getChatPhoto, getPhoto } from '../lib/photo.js';
 import { getBot, syncChat } from '../lib/telegram.js';
 import { resendAnnouncement, sendPreview } from '../lib/announce.js';
+import { getSavedAd, parseUrl, saveAd, sendAdPreview } from '../lib/ads.js';
 import { advanceQuietly, wake } from '../lib/lifecycle.js';
 
 const fail = (text) => { throw new EndpointError(text); };
@@ -38,18 +39,19 @@ async function readContestInput(input, current) {
   const prizes = Array.from({ length: winnersCount }, (_, i) => cleanText(given[i], 80, 'Mukofot'));
 
   const chat = await getChat(Number(input.announceChatId));
-  if (!chat) fail("E'lon kanalini tanlang.");
+  if (!chat?.username) fail("E'lon kanalini tanlang.");
   if (!chat.can_post) fail(`Bot "${chat.title}" kanaliga yoza olmaydi. Unga post yozish huquqini bering.`);
 
   return { title, description, startsAt, endsAt, winnersCount, prizes, announceChatId: chat.chat_id };
 }
 
-// "@kanal", "https://t.me/kanal", "-100123" -> getChat uchun qiymat
+const ONLY_PUBLIC = "Faqat ochiq (@username bor) kanalni ulash mumkin.";
+
+// "@kanal", "kanal", "https://t.me/kanal" -> "@kanal"
 function parseChatRef(value) {
   const text = typeof value === 'string' ? value.trim() : '';
-  if (/^-\d{5,20}$/.test(text)) return Number(text);
   const m = /^(?:https?:\/\/)?(?:t\.me\/|@)?([A-Za-z]\w{3,31})\/?$/.exec(text);
-  return m ? `@${m[1]}` : fail("@username yoki -100 bilan boshlanadigan ID kiriting.");
+  return m ? `@${m[1]}` : fail('Kanalning @username ini yozing.');
 }
 
 async function requireContest(id, statuses) {
@@ -132,6 +134,7 @@ const actions = {
       if (e instanceof EndpointError) throw e;
       fail("Kanal topilmadi. Avval botni kanalga admin qiling.");
     }
+    if (!chat) fail(ONLY_PUBLIC);
     if (!chat.bot_admin) {
       if (!chat.required) await deleteChat(chat.chat_id);
       fail(`Bot "${chat.title}" kanalida admin emas.`);
@@ -143,14 +146,18 @@ const actions = {
     const id = Number(input.chatId);
     if (!await getChat(id)) fail('Kanal topilmadi.');
     if (input.required === true) {
+      // Ishtirokchilar sezmay qolmasin: qoida konkurs o'rtasida o'zgarmaydi.
+      if (['active', 'finishing'].includes((await getOpenContest())?.status)) {
+        fail("Konkurs davom etayotganda majburiy kanal qo'shib bo'lmaydi.");
+      }
       let chat;
       try {
         chat = await syncChat(id);
       } catch {
         fail("Kanalga ulanib bo'lmadi. Bot admin ekanini tekshiring.");
       }
+      if (!chat) fail(ONLY_PUBLIC);
       if (!chat.bot_admin) fail(`Bot "${chat.title}" kanalida admin emas.`);
-      if (!chat.url) fail("Yopiq kanal uchun botga taklif havolasi yaratish huquqini bering.");
     }
     await setChatRequired(id, input.required === true);
     return overview();
@@ -169,6 +176,42 @@ const actions = {
   async photos(input) {
     const ids = (Array.isArray(input.ids) ? input.ids : []).filter(Number.isSafeInteger).slice(0, 10);
     return Promise.all(ids.map(async (id) => ({ key: id, photo: await getPhoto(id) })));
+  },
+
+  async chatPhotos(input) {
+    const ids = Array.isArray(input.ids) ? input.ids : [];
+    const chats = (await listChats()).filter((c) => ids.includes(c.chat_id)).slice(0, 10);
+    return Promise.all(chats.map(async (c) => ({ key: c.chat_id, photo: await getChatPhoto(c.chat_id) })));
+  },
+
+  async ad() {
+    return await getSavedAd() ?? { text: '', buttonText: '', buttonUrl: '', enabled: false };
+  },
+
+  async saveAd(input, userId) {
+    const enabled = input.enabled === true;
+    const text = cleanText(input.text, 200, 'Reklama matni');
+    if (!text) fail('Reklama matnini yozing.');
+    const link = cleanText(input.buttonUrl, 300, 'Havola');
+    const buttonUrl = link ? parseUrl(link) : '';
+    if (buttonUrl === null) fail("Havola noto'g'ri. Masalan: @kanal yoki https://sayt.uz");
+    const ad = { text, buttonUrl, buttonText: buttonUrl ? cleanText(input.buttonText, 30, 'Tugma matni') || 'Batafsil' : '', enabled };
+    if (enabled) {
+      try {
+        await sendAdPreview(ad, userId);
+      } catch (e) {
+        if (e.code === 403) fail('Avval botga /start yozing.');
+        fail(`Telegram bu reklamani qabul qilmadi: ${e.description ?? e.message}`);
+      }
+    }
+    await saveAd(ad);
+    return ad;
+  },
+
+  async wipe(input) {
+    if (input.confirm !== 'tozalash') fail('Tasdiqlash uchun "tozalash" deb yozing.');
+    await wipe(input.withChats === true);
+    return overview();
   },
 
   async setBanned(input) {

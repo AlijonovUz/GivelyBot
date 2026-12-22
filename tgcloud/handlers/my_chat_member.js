@@ -10,7 +10,13 @@ export default async function (update) {
 
   if (update.new_chat_member.status === 'administrator') {
     // Begona odam botni o'z kanaliga qo'shsa, ro'yxatga tushmaydi.
-    if (saved || isAdmin(update.from.id)) await syncChat(update.chat.id);
+    if (!saved && !isAdmin(update.from.id)) return;
+    if (await syncChat(update.chat.id) === null && !saved) {
+      await alertAdmins(
+        `private${update.chat.id}`,
+        `<b>${esc(update.chat.title)}</b> ulanmadi. Faqat ochiq (@username bor) kanallarni ulash mumkin.`,
+      );
+    }
     return;
   }
   if (!saved) return;

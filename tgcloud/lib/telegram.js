@@ -101,26 +101,20 @@ async function notifyInviter(contestId, inviterId, friendId) {
 }
 
 // Kanalni Telegram'dan o'qib, database'ga yozadi. Bot admin bo'lmasa botAdmin = false.
+// Faqat ochiq (@username bor) kanallar ulanadi, boshqasi uchun null qaytadi va hech narsa yozilmaydi.
 export async function syncChat(ref) {
   const info = await api.getChat({ chat_id: ref });
+  if (info.type !== 'channel' || !info.username) return null;
   const bot = await getBot();
   const me = await api.getChatMember({ chat_id: info.id, user_id: bot.id });
   const botAdmin = me.status === 'administrator';
-  const saved = await getChat(info.id);
-
-  let url = info.username ? `https://t.me/${info.username}` : saved?.url ?? null;
-  if (!url && botAdmin && me.can_invite_users) {
-    url = (await api.createChatInviteLink({ chat_id: info.id, name: 'Konkurs' })).invite_link;
-  }
   await saveChat({
     chatId: info.id,
     title: info.title ?? 'Nomsiz',
     username: info.username,
-    url,
+    url: `https://t.me/${info.username}`,
     botAdmin,
-    // Guruhda admin bot har doim yoza oladi, kanalda alohida huquq kerak.
-    canPost: botAdmin && (info.type !== 'channel' || me.can_post_messages === true),
+    canPost: botAdmin && me.can_post_messages === true,
   });
   return getChat(info.id);
 }
-
