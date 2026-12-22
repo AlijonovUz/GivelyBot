@@ -315,6 +315,12 @@ async function boot() {
 applyTheme();
 tg?.ready();
 tg?.expand();
+// Pastga surganda ilova tasodifan yopilib qolmasin (Telegram 7.7+).
+if (tg?.isVersionAtLeast?.('7.7')) tg.disableVerticalSwipes();
+// Uzoq bosish yoki o'ng tugma menyusi faqat yozish maydoni va havolada qoladi.
+document.addEventListener('contextmenu', (e) => {
+  if (!e.target.closest('input, textarea, .mine-link span')) e.preventDefault();
+});
 setInterval(drawClock, 1000);
 setInterval(() => {
   if (!document.hidden && !home.hidden) load().catch(() => {});

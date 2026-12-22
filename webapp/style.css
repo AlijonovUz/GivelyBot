@@ -256,3 +256,11 @@ textarea { min-height: 96px; resize: none; }
 .sheet .hot { position: sticky; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 1; }
 
 .racers-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 8px 4px 0; }
+
+/* Ilova hissi: matn belgilanmaydi, bosib turganda brauzer menyusi chiqmaydi, ikki marta bosganda kattalashmaydi. */
+html { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; overscroll-behavior: none; }
+img { -webkit-user-drag: none; pointer-events: none; }
+summary, label { -webkit-tap-highlight-color: transparent; }
+/* Yozish maydonlari va taklif havolasi oddiydek belgilanadi. */
+input, textarea { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+.mine-link span { -webkit-user-select: all; user-select: all; -webkit-touch-callout: default; }
