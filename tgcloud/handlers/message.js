@@ -12,7 +12,7 @@ export default async function (message) {
   const [command, payload] = (message.text ?? '').trim().split(/\s+/);
 
   if (command === '/id') {
-    return reply({ text: `Sizning ID: <code>${userId}</code>`, parse_mode: 'HTML' });
+    return reply({ text: `Sizning ID raqamingiz: <code>${userId}</code>`, parse_mode: 'HTML' });
   }
 
   await saveUser(message.from);
@@ -24,10 +24,10 @@ export default async function (message) {
         parse_mode: 'HTML',
         reply_markup: { inline_keyboard: [[{ text: 'Boshqaruv', web_app: { url: `${MINI_APP_URL}#admin` } }]] },
       }
-      : { text: "Avval <code>lib/config.js</code> faylida <code>MINI_APP_URL</code> ni to'ldiring va push qiling.", parse_mode: 'HTML' });
+      : { text: "Avval <code>lib/config.js</code> faylida <code>MINI_APP_URL</code> ni to‘ldiring va push qiling.", parse_mode: 'HTML' });
   }
-  if (command === '/top') return sendWithAd(await topView(userId), reply);
+  if (command === '/top') return sendWithAd(await topView(userId), userId, reply);
 
   const { view } = await homeView(userId, command === '/start' ? parseRef(payload) : null);
-  return sendWithAd(view, reply);
+  return sendWithAd(view, userId, reply);
 }

@@ -20,7 +20,7 @@ export default async function (query) {
   await api.answerCallbackQuery({ callback_query_id: query.id, ...(notice && { text: notice }) });
   if (!query.message) return;
   try {
-    await sendWithAd(view, (body) => api.editMessageText({
+    await sendWithAd(view, userId, (body) => api.editMessageText({
       chat_id: query.message.chat.id,
       message_id: query.message.message_id,
       ...body,

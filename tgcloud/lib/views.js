@@ -1,6 +1,6 @@
 // Bot chatidagi xabarlar. Mini App ulanmagan bo'lsa ham konkurs to'liq ishlaydi.
 import { MINI_APP_URL } from './config.js';
-import { esc, formatTime } from './util.js';
+import { esc, formatTime, typo } from './util.js';
 import { advanceQuietly } from './lifecycle.js';
 import { place, prizeLines } from './announce.js';
 import { refLink, refreshParticipant } from './telegram.js';
@@ -12,7 +12,7 @@ const appRow = () => (MINI_APP_URL
 
 function message(text, rows = []) {
   return {
-    text,
+    text: typo(text),
     parse_mode: 'HTML',
     link_preview_options: { is_disabled: true },
     reply_markup: { inline_keyboard: [...rows, ...appRow()] },
@@ -23,10 +23,10 @@ async function noContestView() {
   const open = await getOpenContest();
   if (open?.status === 'scheduled') {
     return message([
-      `🎁 <b>${esc(open.title)}</b>\nTez orada boshlanadi`,
+      `🎁 <b>${esc(open.title)}</b>\nTez orada boshlanadi.`,
       `<b>Sovrinlar</b>\n${prizeLines(open.prizes)}`,
       `Boshlanishi: <b>${formatTime(open.starts_at)}</b>`,
-      'Boshlanganda /start ni qayta bosing.',
+      'Boshlanganda /start buyrug\'ini qayta yuboring.',
     ].join('\n\n'));
   }
   if (open) return message("<b>Konkurs tugadi</b>\n\nObunalar qayta tekshirilyapti, g'oliblar tez orada e'lon qilinadi.");
@@ -67,14 +67,14 @@ export async function homeView(userId, refId = null) {
       ? [
         `🎁 <b>${esc(contest.title)}</b>`,
         `<b>Sovrinlar</b>\n${prizeLines(contest.prizes)}`,
-        "<b>Qatnashish uchun</b>\n1. Quyidagi kanallarga obuna bo'ling\n2. <b>Tekshirish</b> tugmasini bosing",
+        "<b>Qatnashish uchun</b>\n1. Quyidagi kanallarga obuna bo'ling.\n2. “<b>Tekshirish</b>” tugmasini bosing.",
       ].join('\n\n')
       : "<b>Obunani hozir tekshirib bo'lmadi</b>\n\nBir daqiqadan keyin qayta urinib ko'ring.";
     return { view: message([refNote, text].filter(Boolean).join('\n\n'), rows), pending: true };
   }
 
   const [link, rank] = [await refLink(userId), await getRank(participant)];
-  const share = `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(contest.title)}`;
+  const share = `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(`${contest.title}${contest.prizes[0] ? `, sovrin: ${contest.prizes[0]}` : ''}`)}`;
   const waiting = await countPending(contest.id, userId);
   const text = [
     refNote,

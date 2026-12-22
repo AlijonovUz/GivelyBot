@@ -280,3 +280,7 @@ input, textarea { -webkit-user-select: text; user-select: text; -webkit-touch-ca
 .ad-label { display: inline-block; padding: 2px 9px; border-radius: 10px; background: rgba(12, 6, 50, .4); font-size: 13px; line-height: 19px; }
 .ad p { margin-top: 8px; font-weight: 600; line-height: 1.35; white-space: pre-line; overflow-wrap: anywhere; }
 .ad button { margin-top: 12px; background: #fff; color: #2b1a78; box-shadow: none; }
+
+/* Ishtirokchi nomi: bossa do'stlari ochiladi */
+button.who { display: block; min-height: 44px; padding: 0; border-radius: 10px; background: none; box-shadow: none; font-weight: 400; text-align: left; }
+button.who:disabled { opacity: 1; }

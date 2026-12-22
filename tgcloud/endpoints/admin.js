@@ -4,12 +4,14 @@ import { isAdmin, MAX_WINNERS } from '../lib/config.js';
 import { now, parseLocalTime } from '../lib/util.js';
 import {
   countParticipants, createContest, deleteChat, getChat, getContest, getOpenContest, listChats,
-  listFinished, moveContest, searchParticipants, setBanned, setChatRequired, updateContest, wipe,
+  listFinished, listFriends, moveContest, searchParticipants, setBanned, setChatRequired, updateContest, wipe,
 } from '../lib/store.js';
 import { getChatPhoto, getPhoto } from '../lib/photo.js';
 import { getBot, syncChat } from '../lib/telegram.js';
 import { resendAnnouncement, sendPreview } from '../lib/announce.js';
 import { getSavedAd, parseUrl, saveAd, sendAdPreview } from '../lib/ads.js';
+import { adStats, channelStats, wipeStats } from '../lib/stats.js';
+import { warningSigns } from '../lib/suspects.js';
 import { advanceQuietly, wake } from '../lib/lifecycle.js';
 
 const fail = (text) => { throw new EndpointError(text); };
@@ -36,11 +38,11 @@ async function readContestInput(input, current) {
     fail(`G'oliblar soni 1 dan ${MAX_WINNERS} gacha bo'lsin.`);
   }
   const given = Array.isArray(input.prizes) ? input.prizes : [];
-  const prizes = Array.from({ length: winnersCount }, (_, i) => cleanText(given[i], 80, 'Mukofot'));
+  const prizes = Array.from({ length: winnersCount }, (_, i) => cleanText(given[i], 80, 'Sovrin'));
 
   const chat = await getChat(Number(input.announceChatId));
   if (!chat?.username) fail("E'lon kanalini tanlang.");
-  if (!chat.can_post) fail(`Bot "${chat.title}" kanaliga yoza olmaydi. Unga post yozish huquqini bering.`);
+  if (!chat.can_post) fail(`Bot “${chat.title}” kanaliga yoza olmaydi. Unga post yozish huquqini bering.`);
 
   return { title, description, startsAt, endsAt, winnersCount, prizes, announceChatId: chat.chat_id };
 }
@@ -51,7 +53,7 @@ const ONLY_PUBLIC = "Faqat ochiq (@username bor) kanalni ulash mumkin.";
 function parseChatRef(value) {
   const text = typeof value === 'string' ? value.trim() : '';
   const m = /^(?:https?:\/\/)?(?:t\.me\/|@)?([A-Za-z]\w{3,31})\/?$/.exec(text);
-  return m ? `@${m[1]}` : fail('Kanalning @username ini yozing.');
+  return m ? `@${m[1]}` : fail('Kanalning @username nomini yozing.');
 }
 
 async function requireContest(id, statuses) {
@@ -63,6 +65,8 @@ async function requireContest(id, statuses) {
 async function overview() {
   await advanceQuietly();
   const contest = await getOpenContest();
+  const finished = await listFinished();
+  const channels = await channelStats([contest?.id, ...finished.map((c) => c.id)].filter(Boolean));
   return {
     bot: (await getBot()).username,
     maxWinners: MAX_WINNERS,
@@ -75,10 +79,10 @@ async function overview() {
       startsAt: contest.starts_at, endsAt: contest.ends_at, status: contest.status,
       winnersCount: contest.winners_count, prizes: contest.prizes,
       announceChatId: contest.announce_chat_id, startAnnounced: contest.start_announced,
-      participants: await countParticipants(contest.id),
+      participants: await countParticipants(contest.id), channels: channels.get(contest.id),
     },
-    history: (await listFinished()).map((c) => ({
-      id: c.id, title: c.title, endsAt: c.ends_at, endAnnounced: c.end_announced,
+    history: finished.map((c) => ({
+      id: c.id, title: c.title, endsAt: c.ends_at, endAnnounced: c.end_announced, channels: channels.get(c.id),
       winners: (c.winners ?? []).map((w) => ({
         place: w.place, name: w.name, username: w.username, userId: w.userId, score: w.score, prize: w.prize,
       })),
@@ -137,7 +141,7 @@ const actions = {
     if (!chat) fail(ONLY_PUBLIC);
     if (!chat.bot_admin) {
       if (!chat.required) await deleteChat(chat.chat_id);
-      fail(`Bot "${chat.title}" kanalida admin emas.`);
+      fail(`Bot “${chat.title}” kanalida admin emas.`);
     }
     return overview();
   },
@@ -157,7 +161,7 @@ const actions = {
         fail("Kanalga ulanib bo'lmadi. Bot admin ekanini tekshiring.");
       }
       if (!chat) fail(ONLY_PUBLIC);
-      if (!chat.bot_admin) fail(`Bot "${chat.title}" kanalida admin emas.`);
+      if (!chat.bot_admin) fail(`Bot “${chat.title}” kanalida admin emas.`);
     }
     await setChatRequired(id, input.required === true);
     return overview();
@@ -166,9 +170,19 @@ const actions = {
   async participants(input) {
     const c = await requireContest(input.id, ['active', 'finishing', 'finished']);
     const rows = await searchParticipants(c.id, cleanText(input.query, 64, 'Qidiruv'));
+    const signs = await warningSigns(c.id, rows.map((p) => p.user_id));
     return rows.map((p) => ({
       id: p.user_id, name: p.first_name, username: p.username, score: p.score,
       invited: p.invited, inviter: p.inviter, subscribed: p.verified === 1, banned: p.banned === 1,
+      signs: signs.get(p.user_id) ?? [],
+    }));
+  },
+
+  async friends(input) {
+    const c = await requireContest(input.id, ['active', 'finishing', 'finished']);
+    return (await listFriends(c.id, Number(input.userId))).map((p) => ({
+      id: p.user_id, name: p.first_name, username: p.username, joinedAt: p.joined_at,
+      subscribed: p.verified === 1, banned: p.banned === 1,
     }));
   },
 
@@ -185,7 +199,8 @@ const actions = {
   },
 
   async ad() {
-    return await getSavedAd() ?? { text: '', buttonText: '', buttonUrl: '', enabled: false };
+    const ad = await getSavedAd();
+    return ad ? { ...ad, stats: await adStats(ad.id ?? 0) } : { text: '', buttonText: '', buttonUrl: '', enabled: false };
   },
 
   async saveAd(input, userId) {
@@ -204,13 +219,14 @@ const actions = {
         fail(`Telegram bu reklamani qabul qilmadi: ${e.description ?? e.message}`);
       }
     }
-    await saveAd(ad);
-    return ad;
+    const saved = await saveAd(ad);
+    return { ...saved, stats: await adStats(saved.id) };
   },
 
   async wipe(input) {
-    if (input.confirm !== 'tozalash') fail('Tasdiqlash uchun "tozalash" deb yozing.');
+    if (input.confirm !== 'tozalash') fail('Tasdiqlash uchun “tozalash” deb yozing.');
     await wipe(input.withChats === true);
+    await wipeStats();
     return overview();
   },
 

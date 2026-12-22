@@ -1,7 +1,8 @@
 // Bot API ustidagi yordamchilar: obunani tekshirish, kanalni ulash, adminni ogohlantirish.
 import { api, cache } from 'sdk';
 import { ADMIN_IDS } from './config.js';
-import { esc, isMemberStatus } from './util.js';
+import { esc, isMemberStatus, typo } from './util.js';
+import { trackCheck } from './stats.js';
 import { requiredChats, saveChat, setVerified, getChat, getParticipant, getUser } from './store.js';
 
 export async function getBot() {
@@ -22,7 +23,7 @@ export async function alertAdmins(key, html) {
   if (!await cache.add(`alert:${key}`, 1, { ttl: 3600 })) return;
   for (const id of ADMIN_IDS) {
     try {
-      await api.sendMessage({ chat_id: id, text: html, parse_mode: 'HTML' });
+      await api.sendMessage({ chat_id: id, text: typo(html), parse_mode: 'HTML' });
     } catch (e) {
       console.warn('admin xabari yuborilmadi', id, e.description ?? e.message);
     }
@@ -72,6 +73,7 @@ export async function checkSubscriptions(participant) {
 // Obunani tekshirib, faol konkursda ballni yangilaydi.
 export async function refreshParticipant(contest, participant) {
   const check = await checkSubscriptions(participant);
+  await trackCheck(contest.id, participant, check);
   let changed = false;
   if (check.missing.length > 0) {
     await setVerified(contest.id, participant, false);
@@ -92,7 +94,7 @@ async function notifyInviter(contestId, inviterId, friendId) {
   try {
     await api.sendMessage({
       chat_id: inviterId,
-      text: `<b>${esc(name)}</b> taklifingiz bilan konkursga qo'shildi. Ballingiz: <b>${inviter.score}</b>`,
+      text: typo(`<b>${esc(name)}</b> taklifingiz bilan konkursga qo'shildi. Ballingiz: <b>${inviter.score}</b>.`),
       parse_mode: 'HTML',
     });
   } catch (e) {

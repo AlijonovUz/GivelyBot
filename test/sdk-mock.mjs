@@ -43,6 +43,12 @@ export class BotApiError extends Error {
 export const tg = { members: new Map(), sent: [], fail: null, chats: new Map(), photos: new Map() };
 export const setMember = (chatId, userId, status) => tg.members.set(`${chatId}:${userId}`, status);
 const methods = {
+  savePreparedInlineMessage: ({ user_id, result }) => {
+    checkHtml(result.caption);
+    if (result.caption.replace(/<[^>]*>/g, '').replace(/&\w+;/g, '.').length > 1024) throw new BotApiError(400, 'caption is too long');
+    tg.sent.push({ method: 'savePreparedInlineMessage', user_id, result });
+    return { id: 'p1', expiration_date: 0 };
+  },
   getMe: () => ({ id: 999, username: 'konkurs_test_bot' }),
   getChat: ({ chat_id }) => {
     const c = [...tg.chats.values()].find((x) => x.id === chat_id || `@${x.username}` === chat_id);

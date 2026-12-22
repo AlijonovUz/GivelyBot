@@ -12,6 +12,9 @@ export function esc(value) {
     .replace(/"/g, '&quot;');
 }
 
+// O'zbekcha tutuq belgilari: o' va g' uchun ‘, qolganiga ’. Botdan chiqadigan har bir matn shundan o'tadi.
+export const typo = (text) => text.replace(/([oOgG])'/g, '$1‘').replace(/'/g, '’');
+
 const pad = (n) => String(n).padStart(2, '0');
 
 // 1767225600 -> "01.01.2026 05:00" (Toshkent vaqti)

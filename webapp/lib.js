@@ -37,7 +37,7 @@ export function el(tag, props = {}, ...children) {
 let toastTimer;
 export function toast(text) {
   const box = document.getElementById('toast');
-  box.textContent = typo(text);
+  box.textContent = typo(/[.!?…]$/.test(text) ? text : `${text}.`);
   box.classList.add('show-toast');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => box.classList.remove('show-toast'), 3000);
@@ -73,11 +73,11 @@ export function openTelegram(url) {
 }
 
 // Reklama banneri. Reklama ekani doim yozilib turadi.
-export const adBanner = (ad) => el('section', { class: 'ad' },
+export const adBanner = (ad, onOpen) => el('section', { class: 'ad' },
   el('img', { src: 'img/coin.webp', alt: '' }),
   el('span', { class: 'ad-label' }, 'Reklama'),
   el('p', {}, ad.text),
-  ad.buttonUrl && el('button', { type: 'button', class: 'small', onclick: () => openLink(ad.buttonUrl) }, ad.buttonText || 'Batafsil'));
+  ad.buttonUrl && el('button', { type: 'button', class: 'small', onclick: () => { onOpen?.(); openLink(ad.buttonUrl); } }, ad.buttonText || 'Batafsil'));
 
 function openLink(url) {
   if (/^https:\/\/t\.me\//.test(url) || !tg?.openLink) openTelegram(url);

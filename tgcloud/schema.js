@@ -60,3 +60,26 @@ export const participants = table('participants', {
   invitedIdx: index('idx_participants_invited').on(t.contestId, t.invitedBy),
   rankIdx: index('idx_participants_rank').on(t.contestId, t.score),
 }));
+
+// Kanal statistikasi: konkursga kirganda kanalda yo'q edi. joined_at = keyin obuna bo'ldi, left_at = chiqib ketdi.
+export const chatJoins = table('chat_joins', {
+  contestId: integer('contest_id').notNull(),
+  chatId: integer('chat_id').notNull(),
+  userId: integer('user_id').notNull(),
+  joinedAt: integer('joined_at'),
+  leftAt: integer('left_at'),
+}, (t) => ({
+  pk: primaryKey({ columns: [t.chatId, t.userId, t.contestId] }),
+  contestIdx: index('idx_chat_joins_contest').on(t.contestId, t.chatId),
+}));
+
+// Reklama statistikasi: bir odam bir reklamada bitta qator.
+export const adViews = table('ad_views', {
+  adId: integer('ad_id').notNull(),
+  userId: integer('user_id').notNull(),
+  appAt: integer('app_at'),
+  botAt: integer('bot_at'),
+  clickedAt: integer('clicked_at'),
+}, (t) => ({
+  pk: primaryKey({ columns: [t.adId, t.userId] }),
+}));

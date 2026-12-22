@@ -2,7 +2,7 @@
 import { api, db } from 'sdk';
 import { MINI_APP_URL } from './config.js';
 import { getTop } from './store.js';
-import { esc, formatTime } from './util.js';
+import { esc, formatTime, typo } from './util.js';
 import { alertAdmins, getBot } from './telegram.js';
 
 const MEDALS = ['🥇', '🥈', '🥉'];
@@ -12,6 +12,16 @@ export function prizeLines(prizes) {
   return prizes.map((p, i) => `${place(i + 1)} ${esc(p || `${i + 1}-o'rin`)}`).join('\n');
 }
 
+// Do'stga boradigan post matni. Rasm osti 1024 belgidan oshmasin, shuning uchun 3 ta sovrin yetadi.
+export function inviteText(c) {
+  const rest = c.prizes.length - 3;
+  return typo([
+    `🎁 <b>${esc(c.title)}</b>`,
+    `<b>Sovrinlar</b>\n${prizeLines(c.prizes.slice(0, 3))}${rest > 0 ? `\nva yana ${rest} ta sovrin` : ''}`,
+    `Do'stlaringizni taklif qiling va yuting.\nTugaydi: <b>${formatTime(c.ends_at)}</b> (Toshkent vaqti)`,
+  ].join('\n\n'));
+}
+
 function startText(c) {
   return [
     `🎁 <b>${esc(c.title)}</b> boshlandi!`,
@@ -19,8 +29,8 @@ function startText(c) {
     c.description && (c.description.length > 300
       ? `<blockquote expandable>${esc(c.description)}</blockquote>` : esc(c.description)),
     `<b>Sovrinlar</b>\n${prizeLines(c.prizes)}`,
-    "<b>Qanday qatnashiladi</b>\n1. Pastdagi tugmani bosing\n2. Kanallarga obuna bo'ling\n"
-      + "3. Havolangizni do'stlaringizga yuboring",
+    "<b>Qanday qatnashiladi?</b>\n1. Pastdagi tugmani bosing.\n2. Kanallarga obuna bo'ling.\n"
+      + "3. Havolangizni do'stlaringizga yuboring.",
     "Kim ko'p do'st taklif qilsa, o'sha yutadi.",
     `Tugaydi: <b>${formatTime(c.ends_at)}</b> (Toshkent vaqti)`,
   ].filter(Boolean).join('\n\n');
@@ -46,14 +56,14 @@ async function post(contest, kind) {
   const bot = await getBot();
   const start = kind === 'start';
   return {
-    text: start ? startText(contest) : endText(contest),
+    text: typo(start ? startText(contest) : endText(contest)),
     parse_mode: 'HTML',
     link_preview_options: MINI_APP_URL
       ? { url: `${MINI_APP_URL}img/${start ? 'start' : 'end'}.jpg`, prefer_large_media: true, show_above_text: true }
       : { is_disabled: true },
     reply_markup: {
       inline_keyboard: [[{
-        text: start ? 'Qatnashish' : "Natijalarni ko'rish",
+        text: start ? 'Qatnashish' : "Natijalarni ko‘rish",
         url: `https://t.me/${bot.username}?start=join`,
       }]],
     },
@@ -71,7 +81,7 @@ export async function sendPreview(contest, userId) {
     score: top[i]?.score ?? contest.prizes.length - i,
     prize,
   }));
-  await api.sendMessage({ chat_id: userId, parse_mode: 'HTML', text: "<b>Namuna.</b> Kanalga boshlanganda va tugaganda shu postlar o'zi chiqadi." });
+  await api.sendMessage({ chat_id: userId, parse_mode: 'HTML', text: "<b>Namuna.</b> Kanalga boshlanganda va tugaganda shu postlar o‘zi chiqadi." });
   await api.sendMessage({ chat_id: userId, ...await post(contest, 'start') });
   await api.sendMessage({ chat_id: userId, ...await post({ ...contest, winners }, 'end') });
 }

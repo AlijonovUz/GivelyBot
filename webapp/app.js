@@ -104,7 +104,7 @@ function racers(top, prizes, me = null, final = false) {
   }));
   // Egasi yo'q sovrinlar ham ko'rinsin.
   for (let i = top.length; !final && i < Math.min(prizes.length, SHORT); i++) {
-    rows.push({ kind: 'free', left: badge(i + 1), name: prizes[i] || `${i + 1}-o'rin`, note: `${i + 1}-o'rin hali bo'sh` });
+    rows.push({ kind: 'free', left: badge(i + 1), name: prizes[i] || `${i + 1}-o'rin`, note: `${i + 1}-o'rin hali bo'sh.` });
   }
   if (me && !top.some((u) => u.me)) {
     rows.push({
@@ -112,7 +112,7 @@ function racers(top, prizes, me = null, final = false) {
       kind: 'me',
       left: face('me', { own: true }),
       name: me.rank ? `${me.rank}. Siz` : 'Siz',
-      note: me.rank ? note(me.rank, me.score) : "1 ta do'st bilan reytingga chiqasiz",
+      note: me.rank ? note(me.rank, me.score) : "1 ta do'st bilan reytingga chiqasiz.",
       score: me.score,
     });
   }
@@ -174,7 +174,7 @@ function standing(s) {
   return el('section', { class: 'card' },
     el('div', { class: 'mine-head' },
       el('h2', {}, rank ? `Siz ${rank}-o'rindasiz` : "Hali o'rningiz yo'q"),
-      el('span', { class: 'muted' }, winning ? 'sovrin sizda' : `sovringacha ${left} do'st`)),
+      el('span', { class: 'muted' }, winning ? 'sovrin sizda' : `sovringacha ${left} ta do'st`)),
     el('div', { class: 'meter', 'aria-hidden': 'true' }, el('i', { style: `width:${winning ? 100 : Math.round((score / (score + left)) * 100)}%` })),
     el('p', { class: 'muted', style: 'margin-top:12px' }, goal(s)),
     s.me.pending > 0 && el('p', { class: 'warn', style: 'margin-top:6px;font-size:15px' },
@@ -200,7 +200,7 @@ function info(c) {
     c.prizes.length > 1 && el('details', {}, el('summary', {}, `Hamma sovrinlar: ${c.prizes.length} ta`),
       el('ol', { class: 'lines' }, c.prizes.map((p, i) => el('li', {}, badge(i + 1), el('span', { class: 'grow' }, p || `${i + 1}-o'rin`))))),
     c.description && el('details', {}, el('summary', {}, 'Konkurs haqida'), el('div', { class: 'prose' }, c.description)),
-    el('details', {}, el('summary', {}, 'Ball qanday hisoblanadi'),
+    el('details', {}, el('summary', {}, 'Ball qanday hisoblanadi?'),
       el('div', { class: 'prose' },
         el('p', {}, "Do'stingiz havolangiz orqali kirib, hamma kanalga obuna bo'lganda 1 ball yoziladi. Allaqachon qatnashayotgan odam hisoblanmaydi."),
         el('p', {}, 'U kanaldan chiqib ketsa, ball olib tashlanadi. Qaytsa, tiklanadi.'),
@@ -222,9 +222,37 @@ const check = action(async () => {
   }
 });
 
-function share(s) {
+// Tayyor post: rasm, sovrinlar va tugma. Telegram eski bo'lsa (8.0 dan past) yoki post tayyorlanmasa, oddiy havola ketadi.
+async function share(s) {
   tg?.HapticFeedback?.impactOccurred('light');
-  openTelegram(`https://t.me/share/url?url=${encodeURIComponent(s.link)}&text=${encodeURIComponent(s.contest.title)}`);
+  if (tg?.shareMessage && tg.isVersionAtLeast?.('8.0')) {
+    try {
+      const { id } = await call('share');
+      tg.shareMessage(id);
+      return;
+    } catch (e) {
+      console.warn('tayyor post', e.message);
+    }
+  }
+  const prize = s.contest.prizes[0];
+  openTelegram(`https://t.me/share/url?url=${encodeURIComponent(s.link)}&text=${encodeURIComponent(`${s.contest.title}${prize ? `, sovrin: ${prize}` : ''}`)}`);
+}
+
+// Banner ekranda haqiqatan ko'ringanda bir marta xabar beradi.
+const seenAds = new Set();
+const adEvent = (id, click) => call('adEvent', { id, click }).catch(() => {});
+function userAd(ad) {
+  const node = adBanner(ad, () => adEvent(ad.id, true));
+  if (seenAds.has(ad.id) || !window.IntersectionObserver) return node;
+  const watcher = new IntersectionObserver((entries) => {
+    if (!entries.some((e) => e.isIntersecting)) return;
+    watcher.disconnect();
+    if (seenAds.has(ad.id)) return;
+    seenAds.add(ad.id);
+    adEvent(ad.id, false);
+  }, { threshold: 0.5 });
+  watcher.observe(node);
+  return node;
 }
 
 // ---------- Ekranlar ----------
@@ -236,7 +264,7 @@ function finished(c, ad) {
       top: c.title,
       image: 'cup',
       title: !winners.length ? "G'olib aniqlanmadi" : winners.length === 1 ? "G'olib aniqlandi!" : "G'oliblar aniqlandi!",
-      note: `${showTime(c.endsAt)} da yakunlandi`,
+      note: `Yakunlandi: ${showTime(c.endsAt)}`,
     }),
     page(false, racers(winners, c.prizes, null, true), ad,
       el('p', { class: 'muted', style: 'text-align:center' }, "Keyingi konkurs boshlanganda kanalda e'lon qilamiz."), info(c)),
@@ -245,7 +273,7 @@ function finished(c, ad) {
 
 function screen(s) {
   const c = s.contest;
-  const ad = s.ad && adBanner(s.ad);
+  const ad = s.ad && userAd(s.ad);
   if (!c) {
     return s.last ? finished(s.last, ad)
       : [stage({ title: "Hozir konkurs yo'q", note: "Yangisi boshlanganda kanalda e'lon qilamiz." }), page(false, ad)];
@@ -265,7 +293,7 @@ function screen(s) {
   }
   return [prizeStage(c, chipClock(c.endsAt)),
     page(true, standing(s), ad, racers(s.top, c.prizes, s.me.banned ? null : s.me), info(c), people),
-    bar(el('button', { type: 'button', class: 'hot', onclick: () => share(s) }, icon('send'), "Do'st taklif qilish"),
+    bar(el('button', { type: 'button', class: 'hot', onclick: action(() => share(s)) }, icon('send'), "Do'st taklif qilish"),
       el('button', { type: 'button', class: 'square', 'aria-label': 'Havolani nusxalash', onclick: () => copyLink(s.link) }, icon('copy')))];
 }
 

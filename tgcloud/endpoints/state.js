@@ -30,7 +30,7 @@ export default async function (input, ctx) {
   const base = {
     now: now(),
     isAdmin: isAdmin(user.id),
-    ad: ad && { text: ad.text, buttonText: ad.buttonText, buttonUrl: ad.buttonUrl },
+    ad: ad && { id: ad.id, text: ad.text, buttonText: ad.buttonText, buttonUrl: ad.buttonUrl },
   };
 
   const contest = await getActiveContest();

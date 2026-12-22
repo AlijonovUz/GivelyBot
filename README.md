@@ -41,6 +41,8 @@ Bunda `npm run setup` kerak emas. Kodni faqat repo orqali o'zgartiring: `--force
 | `tgcloud/lib/lifecycle.js` | Boshlash, tugatish, g'oliblarni aniqlash (cron'siz ham ishlaydi) |
 | `tgcloud/lib/announce.js` | Kanal e'lonlari |
 | `tgcloud/lib/ads.js` | Reklama matni: bot javoblari tagida va ilova bannerida |
+| `tgcloud/lib/stats.js` | Kanal va reklama statistikasi |
+| `tgcloud/lib/suspects.js` | Shubhali o'sish belgilari, chegaralari ham shu yerda |
 | `tgcloud/handlers/` | Bot xabarlari, kanalga kirish-chiqish |
 | `tgcloud/endpoints/` | Mini App API: `state`, `photos`, `chatPhotos`, `admin` |
 | `tgcloud/tasks/` | `tick` holatni vaqtga qarab yurgizadi, `finalize` yakuniy tekshiruv |

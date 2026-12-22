@@ -318,6 +318,16 @@ export function searchParticipants(contestId, query) {
   );
 }
 
+// Admin uchun: shu odam taklif qilganlar, yangilari yuqorida.
+export function listFriends(contestId, userId, limit = 100) {
+  return db.all(
+    `SELECT p.user_id, p.verified, p.banned, p.joined_at, u.first_name, u.username
+     FROM participants p JOIN users u ON u.id = p.user_id
+     WHERE p.contest_id = :c AND p.invited_by = :u ORDER BY p.joined_at DESC, p.user_id DESC LIMIT :n`,
+    { ':c': contestId, ':u': userId, ':n': limit },
+  );
+}
+
 // Yakuniy tekshiruv: TOP N va ularning do'stlaridan hali qayta tekshirilmaganlar.
 export function nextToRecheck(contest, limit) {
   return db.all(

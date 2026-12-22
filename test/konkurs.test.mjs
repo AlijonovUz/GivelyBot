@@ -11,6 +11,8 @@ import chatPhotos from '../tgcloud/endpoints/chatPhotos.js';
 import photos from '../tgcloud/endpoints/photos.js';
 import admin from '../tgcloud/endpoints/admin.js';
 import { parseUrl } from '../tgcloud/lib/ads.js';
+import adEvent from '../tgcloud/endpoints/adEvent.js';
+import share from '../tgcloud/endpoints/share.js';
 import tick from '../tgcloud/tasks/tick.js';
 import finalize from '../tgcloud/tasks/finalize.js';
 import { toBase64 } from '../tgcloud/lib/photo.js';
@@ -54,7 +56,7 @@ async function invite(inviter, id) {
 }
 
 beforeEach(async () => {
-  for (const t of ['users', 'chats', 'contests', 'participants']) sqlite.exec(`DELETE FROM ${t}`);
+  for (const t of ['users', 'chats', 'contests', 'participants', 'chat_joins', 'ad_views']) sqlite.exec(`DELETE FROM ${t}`);
   tg.sent.length = 0; tg.members.clear(); tg.chats.clear(); tg.fail = null; store.clear(); kv.clear(); queue.length = 0;
   clock = T0;
   Date.now = () => clock * 1000;
@@ -63,6 +65,14 @@ beforeEach(async () => {
   tg.chats.set(CH2, { id: CH2, type: 'channel', title: 'Ikkinchi', username: 'ikkinchi', bot });
   await call(1, 'addChat', { chat: '@asosiy' });
   await call(1, 'setRequired', { chatId: CH, required: true });
+});
+// Botdan chiqqan har bir matn: tutuq belgilari to'g'ri, savol sarlavhasi so'roq belgisi bilan.
+test.afterEach(() => {
+  for (const { text = '', result } of tg.sent) {
+    const all = `${text}${result?.caption ?? ''}`;
+    assert.doesNotMatch(all, /'/, all);
+    assert.doesNotMatch(all, /<b>Qanday[^?<]*<\/b>/, all);
+  }
 });
 test.after(() => { Date.now = REAL_NOW; });
 
@@ -85,7 +95,7 @@ test('ball obunadan keyin yoziladi, chiqsa olinadi, qaytsa tiklanadi', async () 
   await member(CH, 11, 'member');
   assert.equal(row(10).score, 1);
   assert.equal(row(10).score_at, at);
-  assert.equal(tg.sent.filter((m) => m.chat_id === 10 && /qo'shildi/.test(m.text)).length, 1);
+  assert.equal(tg.sent.filter((m) => m.chat_id === 10 && /qo‘shildi/.test(m.text)).length, 1);
 });
 
 test('o\'zini, bir-birini va ikki marta taklif qilish hisoblanmaydi', async () => {
@@ -341,7 +351,7 @@ test('havola -> /start -> obuna -> Mini App\'da tekshirish: ball va xabar (chat_
   setMember(CH, 11, 'member');
   assert.equal((await app(11, { check: true })).subscribed, true);
   assert.equal(row(10).score, 1);
-  assert.equal(said(10).filter((t) => /qo'shildi/.test(t)).length, 1);
+  assert.equal(said(10).filter((t) => /qo‘shildi/.test(t)).length, 1);
 });
 
 test('avval o\'zi ochib, obuna bo\'lmagan odamni keyin do\'sti taklif qilsa, ball beradi', async () => {
@@ -453,7 +463,7 @@ test('reklama: bot javoblari tagida va ilovada, boshqa joyda yo\'q', async () =>
   }
   await member(CH, 10, 'member'); await invite(10, 11);
   assert.doesNotMatch(said(10).at(-1), /Reklama/, 'do\'st qo\'shildi xabariga tushmaydi');
-  assert.deepEqual((await app(10)).ad, { text: 'Yangi <kurs>', buttonText: 'Batafsil', buttonUrl: 'https://t.me/texno' });
+  assert.deepEqual({ ...(await app(10)).ad, id: 0 }, { id: 0, text: 'Yangi <kurs>', buttonText: 'Batafsil', buttonUrl: 'https://t.me/texno' });
   await save({ enabled: false });
   await start(10);
   assert.doesNotMatch(said(10).at(-1), /Reklama/);
@@ -476,4 +486,93 @@ test('reklama: noto\'g\'ri kiritish va Telegram rad etgan holat botni to\'xtatma
   assert.match(said(10).at(-1), /faol konkurs/);
   assert.equal(parseUrl('t.me/a'), 'https://t.me/a');
   assert.equal(parseUrl('salom'), null);
+});
+
+test('shubhali o\'sish: belgi chiqadi, adminga bir marta yoziladi, ball o\'zgarmaydi', async () => {
+  await begin();
+  for (const id of [10, 20]) { await start(id); await member(CH, id, 'member'); }
+  for (let i = 0; i < 25; i++) await invite(10, 100 + i); // 25 soniyada 25 do'st, username yo'q
+  for (let i = 0; i < 12; i++) { // sekin o'sish, username bor
+    await onMessage({ chat: { id: 200 + i, type: 'private' }, from: user(200 + i, { username: `ali${i}` }), text: '/start ref_20' });
+    clock += 700;
+    await member(CH, 200 + i, 'member');
+    sqlite.prepare('UPDATE users SET username = ? WHERE id = ?').run(`ali${i}`, 200 + i);
+  }
+  const { id } = (await call(1, 'overview')).contest;
+  const rows = await call(1, 'participants', { id, query: '' });
+  assert.deepEqual(rows.find((r) => r.id === 10).signs, ["10 daqiqada 25 ta do'st", "25 ta do'stdan 25 tasida username yo'q"]);
+  assert.deepEqual(rows.find((r) => r.id === 20).signs, []);
+  const alerts = () => said(1).filter((t) => /Tekshirib ko‘ring/.test(t));
+  store.delete('suspects'); await tick();
+  store.delete('suspects'); await tick();
+  assert.equal(alerts().length, 1);
+  assert.match(alerts()[0], /U10, 25/); assert.doesNotMatch(alerts()[0], /U20/);
+  assert.equal(row(10).score, 25);
+  const friends = await call(1, 'friends', { id, userId: 10 });
+  assert.equal(friends.length, 25);
+  await call(1, 'setBanned', { id, userId: friends[0].id, banned: true });
+  assert.equal(row(10).score, 24);
+  await assert.rejects(call(2, 'friends', { id, userId: 10 }), /Ruxsat/);
+});
+
+test('kanal statistikasi: faqat konkurs olib kelganlar, chiqqanlar konkursdan keyin ham', async () => {
+  await call(1, 'addChat', { chat: '@ikkinchi' }); await call(1, 'setRequired', { chatId: CH2, required: true });
+  await begin();
+  setMember(CH, 10, 'member'); // birinchi kanalda avvaldan bor
+  await start(10); await member(CH2, 10, 'member');
+  await start(11); await member(CH, 11, 'member'); await member(CH2, 11, 'member');
+  await start(12); // hech qayerga obuna bo'lmadi
+  const live = async () => Object.fromEntries((await call(1, 'overview')).contest.channels.map((c) => [c.id, [c.joined, c.left]]));
+  assert.deepEqual(await live(), { [CH]: [1, 0], [CH2]: [2, 0] });
+  await member(CH, 10, 'left'); await start(10); await member(CH, 10, 'member'); // eski obunachi chiqib qaytdi
+  await member(CH, 11, 'left');
+  assert.deepEqual(await live(), { [CH]: [1, 1], [CH2]: [2, 0] });
+  await member(CH, 11, 'member');
+  assert.deepEqual(await live(), { [CH]: [1, 0], [CH2]: [2, 0] });
+  clock = parseLocalTime('2027-01-02T10:00'); await tick(); await drain();
+  await member(CH2, 10, 'left'); await member(CH, 12, 'member');
+  const past = (await call(1, 'overview')).history[0].channels;
+  assert.deepEqual(Object.fromEntries(past.map((c) => [c.id, [c.joined, c.left]])), { [CH]: [1, 0], [CH2]: [2, 1] });
+});
+
+test('reklama statistikasi: odam bir marta sanaladi, admin sanalmaydi, yangi matn noldan', async () => {
+  const save = (o) => call(1, 'saveAd', { text: 'Kurs', buttonUrl: '@texno', enabled: true, ...o });
+  const event = (id, input) => adEvent(input, { initData: { user: user(id) } });
+  await save(); await begin();
+  const { ad } = await app(10);
+  for (const who of [10, 10, 11, 1]) await event(who, { id: ad.id });
+  await event(10, { id: ad.id, click: true }); await event(10, { id: 5, click: true });
+  await start(10); await start(12); await start(1);
+  const stats = async () => ({ ...(await call(1, 'ad')).stats });
+  assert.deepEqual(await stats(), { people: 3, app: 2, bot: 2, clicks: 1 });
+  await save({ enabled: false }); await save({ buttonText: 'Kirish' });
+  assert.equal((await stats()).people, 3, 'yoqib-o\'chirish statistikani o\'chirmaydi');
+  await save({ text: 'Boshqa' });
+  assert.deepEqual(await stats(), { people: 0, app: 0, bot: 0, clicks: 0 });
+});
+
+test('ulashish posti: shaxsiy havola bilan, faqat tasdiqlangan odamga', async () => {
+  const go = (id) => share({}, { initData: { user: user(id) } });
+  await assert.rejects(go(10), /obuna/);
+  await begin({ title: '<'.repeat(100), winnersCount: 20, prizes: Array(20).fill('&'.repeat(80)) });
+  await start(10);
+  await assert.rejects(go(10), /obuna/);
+  await member(CH, 10, 'member');
+  assert.deepEqual(await go(10), { id: 'p1' });
+  const { result } = tg.sent.at(-1);
+  assert.match(result.caption, /va yana 17 ta sovrin/);
+  assert.equal(result.reply_markup.inline_keyboard[0][0].url, 'https://t.me/konkurs_test_bot?start=ref_10');
+});
+
+test('statistika jadvallari hali yaratilmagan bo\'lsa ham konkurs ishlaydi', async () => {
+  const saved = ['chat_joins', 'ad_views'].map((t) => sqlite.prepare('SELECT sql FROM sqlite_master WHERE name = ?').get(t).sql);
+  sqlite.exec('DROP TABLE chat_joins; DROP TABLE ad_views');
+  try {
+    await call(1, 'saveAd', { text: 'Kurs', enabled: true });
+    await begin();
+    await start(10); await member(CH, 10, 'member'); await invite(10, 11);
+    assert.equal(row(10).score, 1);
+    assert.deepEqual((await call(1, 'overview')).contest.channels, []);
+    assert.equal((await call(1, 'ad')).stats, null);
+  } finally { for (const s of saved) sqlite.exec(s); }
 });
