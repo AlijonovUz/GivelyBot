@@ -84,6 +84,19 @@ function openLink(url) {
   else tg.openLink(url);
 }
 
+// Matndagi https://..., t.me/... va @username bosiladigan havola bo'ladi. Natija el() uchun bo'laklar ro'yxati.
+const LINK = /(https?:\/\/[^\s<>"“”]+|(?<![\w/.@])t\.me\/[^\s<>"“”]+|(?<![\w/.@])@[A-Za-z]\w{3,31})/;
+export function linkify(text) {
+  return text.split(LINK).flatMap((part, i) => {
+    if (i % 2 === 0) return part;
+    const label = part.replace(/[.,!?:;)'’]+$/, ''); // gap oxiridagi belgi havolaga kirmaydi
+    const url = label.startsWith('@') ? `https://t.me/${label.slice(1)}` : label.startsWith('t.me/') ? `https://${label}` : label;
+    const link = el('a', { href: url, rel: 'noopener', onclick: (e) => { e.preventDefault(); openLink(url); } });
+    link.textContent = label;
+    return [link, part.slice(label.length)];
+  });
+}
+
 const tashkent = (unix) => new Date((unix + 5 * 3600) * 1000).toISOString();
 // Toshkent vaqti: "2027-01-01T10:00" (input uchun) va "01.01.2027 10:00" (ko'rsatish uchun)
 export const toInput = (unix) => tashkent(unix).slice(0, 16);

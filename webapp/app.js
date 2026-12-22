@@ -1,5 +1,5 @@
 import {
-  action, adBanner, applyTheme, badge, call, el, face, icon, loadPhotos, openTelegram, showTime, tg, tile, toast,
+  action, adBanner, applyTheme, badge, call, el, face, icon, linkify, loadPhotos, openTelegram, showTime, tg, tile, toast,
 } from './lib.js';
 import { showAdmin } from './admin.js';
 
@@ -199,7 +199,7 @@ function info(c) {
   return [
     c.prizes.length > 1 && el('details', {}, el('summary', {}, `Hamma sovrinlar: ${c.prizes.length} ta`),
       el('ol', { class: 'lines' }, c.prizes.map((p, i) => el('li', {}, badge(i + 1), el('span', { class: 'grow' }, p || `${i + 1}-o'rin`))))),
-    c.description && el('details', {}, el('summary', {}, 'Konkurs haqida'), el('div', { class: 'prose' }, c.description)),
+    c.description && el('details', {}, el('summary', {}, 'Konkurs haqida'), el('div', { class: 'prose' }, linkify(c.description))),
     el('details', {}, el('summary', {}, 'Ball qanday hisoblanadi?'),
       el('div', { class: 'prose' },
         el('p', {}, "Do'stingiz havolangiz orqali kirib, hamma kanalga obuna bo'lganda 1 ball yoziladi. Allaqachon qatnashayotgan odam hisoblanmaydi."),

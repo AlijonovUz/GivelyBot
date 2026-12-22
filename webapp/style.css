@@ -147,6 +147,7 @@ summary::after { content: ""; flex: none; width: 9px; height: 9px; margin-right:
 details[open] summary::after { transform: translateY(2px) rotate(225deg); }
 .prose { padding-bottom: 16px; white-space: pre-line; overflow-wrap: anywhere; color: #dde0f6; }
 .prose p + p { margin-top: 8px; }
+.prose a { color: #9db8ff; text-decoration: underline; text-underline-offset: 3px; }
 
 .bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 28px 16px calc(16px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--night) 45%); pointer-events: none; }
 .bar > div { display: flex; gap: 10px; max-width: 528px; margin: 0 auto; pointer-events: auto; }
