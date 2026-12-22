@@ -1,0 +1,51 @@
+# GivelyBot
+
+Telegram Serverless'da ishlaydigan referral konkurs boti va Mini App. Server kerak emas.
+
+## Ishga tushirish
+
+Node.js 18+ kerak (`npm test` uchun 22.15+).
+
+1. @BotFather → botingiz → Serverless: yoqing. CLI Access bo'limidan access token oling.
+2. Shu papkada:
+
+   ```bash
+   npm install
+   npm run setup
+   ```
+
+   `setup` ketma-ket login (token so'raydi), push va migrate qiladi.
+3. `push` chiqargan Mini App manzili `tgcloud/lib/config.js` dagi `MINI_APP_URL` bilan bir xilligini tekshiring. Farq qilsa, almashtirib qayta push qiling.
+4. Botga `/admin` yozing. Boshqaruv bo'limida:
+   - botni kanallarga admin qiling (post yozish va taklif havolasi huquqi bilan);
+   - kerakli kanallarni "Majburiy qilish" bilan belgilang;
+   - konkurs yarating.
+
+## Avtomatik deploy (GitHub Actions)
+
+Repo → Settings → Secrets and variables → Actions bo'limida `TGCLOUD_TOKEN` secret'ini yarating.
+Shundan keyin `main` ga har push'da test, deploy va migrate o'zi ishlaydi (`.github/workflows/deploy.yml`).
+Bunda `npm run setup` kerak emas. Kodni faqat repo orqali o'zgartiring: `--force` bulutdagi o'zgarishlarni bosib ketadi.
+
+## Tekshirish
+
+`npx tgcloud webhook` (chat_member update'lari yoqilganmi) va `npx tgcloud tasks` (`tick` jadvali).
+
+## Tuzilishi
+
+| Joy | Vazifasi |
+|---|---|
+| `tgcloud/schema.js` | Jadvallar |
+| `tgcloud/lib/store.js` | Hamma SQL so'rovlar |
+| `tgcloud/lib/telegram.js` | Obunani tekshirish, kanal ulash |
+| `tgcloud/lib/announce.js` | Kanal e'lonlari |
+| `tgcloud/handlers/` | Bot xabarlari, kanalga kirish-chiqish |
+| `tgcloud/endpoints/` | Mini App API: `state`, `admin` |
+| `tgcloud/tasks/` | `tick` har daqiqa, `finalize` g'oliblarni aniqlaydi |
+| `webapp/` | Mini App, build kerak emas |
+
+Qoidalar va tradeoff'lar: [docs/design.md](docs/design.md).
+
+## Test
+
+`npm test` lokal SDK mock va haqiqiy SQLite bilan ishlaydi. Telegram'ga ulanmaydi.

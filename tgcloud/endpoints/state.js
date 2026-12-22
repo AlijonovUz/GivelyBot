@@ -1,0 +1,60 @@
+// Mini App'ning asosiy ekrani. input.check = true bo'lsa, obuna majburan qayta tekshiriladi.
+import { cache } from 'sdk';
+import { isAdmin } from '../lib/config.js';
+import { now, parseRef } from '../lib/util.js';
+import {
+  countParticipants, getActiveContest, getLastFinished, getOpenContest,
+  getRank, getTop, joinContest, requiredChats, saveUser,
+} from '../lib/store.js';
+import { refLink, refreshParticipant } from '../lib/telegram.js';
+
+const RECHECK_AFTER = 600; // obuna bo'lgan odam 10 daqiqada bir qayta tekshiriladi
+
+const contestView = (c) => c && {
+  title: c.title,
+  description: c.description,
+  startsAt: c.starts_at,
+  endsAt: c.ends_at,
+  status: c.status,
+  prizes: c.prizes,
+  winners: c.winners?.map((w) => ({ place: w.place, name: w.name, score: w.score, prize: w.prize })) ?? null,
+};
+
+export default async function (input, ctx) {
+  const user = ctx.initData.user;
+  await saveUser(user);
+  const base = { now: now(), isAdmin: isAdmin(user.id) };
+
+  const contest = await getActiveContest();
+  if (!contest) {
+    const open = await getOpenContest();
+    return { ...base, contest: contestView(open), last: open ? null : contestView(await getLastFinished()) };
+  }
+
+  let me = await joinContest(contest.id, user.id, parseRef(ctx.initData.start_param));
+  let missing = [];
+  let unknown = false;
+  // Tugmani ketma-ket bosib Bot API limitini yeb qo'ymaslik uchun 3 soniyalik pauza.
+  const forced = input.check === true && await cache.add(`check:${user.id}`, 1, { ttl: 3 });
+  if (forced || me.checked_at < now() - RECHECK_AFTER) {
+    const res = await refreshParticipant(contest, me);
+    me = res.participant;
+    missing = res.missing;
+    unknown = res.unknown.length > 0;
+  } else if (!me.verified) {
+    missing = await requiredChats(me.joined_at);
+  }
+
+  const top = await getTop(contest.id);
+  return {
+    ...base,
+    contest: contestView(contest),
+    participants: await countParticipants(contest.id),
+    subscribed: me.verified === 1,
+    unknown,
+    channels: me.verified ? [] : missing.map((c) => ({ title: c.title, url: c.url })),
+    link: me.verified ? await refLink(user.id) : null,
+    me: { score: me.score, rank: await getRank(me), banned: me.banned === 1 },
+    top: top.map((u) => ({ name: u.first_name, score: u.score, me: u.user_id === user.id })),
+  };
+}

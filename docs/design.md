@@ -1,0 +1,29 @@
+# Konkurs bot: dizayn
+
+## Maqsad
+Referral konkurs boti. Kim ko'p do'st taklif qilsa, o'sha g'olib. Bot ko'p marta, ketma-ket konkurslar uchun ishlatiladi.
+
+## Qoidalar
+- Ball har konkursda 0 dan boshlanadi. `(contest_id, user_id)` yagona: bir odam bir konkursda faqat bir marta va bitta taklifchiga hisoblanadi.
+- Ball do'st barcha majburiy kanallarga obuna bo'lganda yoziladi. Chiqib ketsa olinadi, qaytsa tiklanadi.
+- O'zini taklif qilish, shu konkursda allaqachon qatnashayotgan odamni taklif qilish va ikki kishining bir-birini taklif qilishi ball bermaydi.
+- Reytingda turish uchun ishtirokchining o'zi ham obuna bo'lishi kerak.
+- Ball teng bo'lsa, shu natijaga oldin yetgan yuqori turadi.
+- Konkurs o'rtasida qo'shilgan kanal faqat shundan keyin qo'shilganlar uchun majburiy. Aks holda eski ishtirokchilar o'zi bilmagan holda ball yo'qotardi.
+- Bir vaqtda bitta konkurs (rejalashtirilgan, faol yoki yakunlanayotgan).
+
+## Holatlar
+`scheduled -> active -> finishing -> finished`, yoki `cancelled`.
+`tick` task'i har daqiqa ishlaydi va holatni almashtiradi.
+`finishing` paytida `finalize` g'oliblikka da'vogarlar va ularning do'stlari obunasini qayta tekshiradi: TOP N ichida tekshirilmagan odam qolmaguncha.
+
+## Ball nega drift bo'lmaydi
+SDK hujjatida transaction yo'q. Shuning uchun `score = score + 1` ishlatilmaydi: ball har safar bitta SQL bilan `participants` jadvalidan qayta sanaladi. Yakunda hammasi yana bir marta sanaladi.
+
+## Ko'rib chiqilgan yondashuvlar
+1. **Serverless + build'siz Mini App (tanlandi).** Hosting yo'q, dependency yo'q.
+2. Serverless + React/Vite. UI kattalashsa mos, hozir ortiqcha build qadami.
+3. NestJS + PostgreSQL + VPS. To'liq nazorat, lekin server xarajati va parvarishi bor.
+
+## Kirmaydi (v1)
+To'lov, parallel konkurslar, captcha, "faqat yangi foydalanuvchi" sozlamasi.

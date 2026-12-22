@@ -1,0 +1,164 @@
+// Admin panel. Bitta endpoint, input.action bo'yicha tarmoqlanadi.
+import { EndpointError } from 'sdk';
+import { isAdmin, MAX_WINNERS } from '../lib/config.js';
+import { now, parseLocalTime } from '../lib/util.js';
+import {
+  countParticipants, createContest, deleteChat, getChat, getContest, getOpenContest, listChats,
+  listFinished, moveContest, searchParticipants, setBanned, setChatRequired, updateContest,
+} from '../lib/store.js';
+import { getBot, syncChat } from '../lib/telegram.js';
+import { resendAnnouncement } from '../lib/announce.js';
+
+const fail = (text) => { throw new EndpointError(text); };
+
+function cleanText(value, max, label) {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (text.length > max) fail(`${label} ${max} belgidan oshmasin.`);
+  return text;
+}
+
+async function readContestInput(input, current) {
+  const title = cleanText(input.title, 100, 'Nomi');
+  if (!title) fail('Konkurs nomini kiriting.');
+  const description = cleanText(input.description, 1500, 'Tavsif');
+
+  const startsAt = current?.status === 'active' ? current.starts_at : parseLocalTime(input.startsAt);
+  const endsAt = parseLocalTime(input.endsAt);
+  if (startsAt === null || endsAt === null) fail('Boshlanish va tugash vaqtini kiriting.');
+  if (endsAt <= startsAt) fail("Tugash vaqti boshlanishdan keyin bo'lsin.");
+  if (endsAt <= now()) fail("Tugash vaqti o'tib ketgan.");
+
+  const winnersCount = Number(input.winnersCount);
+  if (!Number.isInteger(winnersCount) || winnersCount < 1 || winnersCount > MAX_WINNERS) {
+    fail(`G'oliblar soni 1 dan ${MAX_WINNERS} gacha bo'lsin.`);
+  }
+  const given = Array.isArray(input.prizes) ? input.prizes : [];
+  const prizes = Array.from({ length: winnersCount }, (_, i) => cleanText(given[i], 80, 'Mukofot'));
+
+  const chat = await getChat(Number(input.announceChatId));
+  if (!chat) fail("E'lon kanalini tanlang.");
+  if (!chat.can_post) fail(`Bot "${chat.title}" kanaliga yoza olmaydi. Unga post yozish huquqini bering.`);
+
+  return { title, description, startsAt, endsAt, winnersCount, prizes, announceChatId: chat.chat_id };
+}
+
+// "@kanal", "https://t.me/kanal", "-100123" -> getChat uchun qiymat
+function parseChatRef(value) {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (/^-\d{5,20}$/.test(text)) return Number(text);
+  const m = /^(?:https?:\/\/)?(?:t\.me\/|@)?([A-Za-z]\w{3,31})\/?$/.exec(text);
+  return m ? `@${m[1]}` : fail("@username yoki -100 bilan boshlanadigan ID kiriting.");
+}
+
+async function requireContest(id, statuses) {
+  const contest = await getContest(Number(id));
+  if (!contest || !statuses.includes(contest.status)) fail('Bu konkursda amalni bajarib bo\'lmaydi.');
+  return contest;
+}
+
+async function overview() {
+  const contest = await getOpenContest();
+  return {
+    bot: (await getBot()).username,
+    maxWinners: MAX_WINNERS,
+    chats: (await listChats()).map((c) => ({
+      id: c.chat_id, title: c.title, username: c.username, url: c.url,
+      botAdmin: c.bot_admin === 1, canPost: c.can_post === 1, required: c.required === 1,
+    })),
+    contest: contest && {
+      id: contest.id, title: contest.title, description: contest.description,
+      startsAt: contest.starts_at, endsAt: contest.ends_at, status: contest.status,
+      winnersCount: contest.winners_count, prizes: contest.prizes,
+      announceChatId: contest.announce_chat_id, startAnnounced: contest.start_announced,
+      participants: await countParticipants(contest.id),
+    },
+    history: (await listFinished()).map((c) => ({
+      id: c.id, title: c.title, endsAt: c.ends_at, endAnnounced: c.end_announced,
+      winners: (c.winners ?? []).map((w) => ({
+        place: w.place, name: w.name, username: w.username, userId: w.userId, score: w.score, prize: w.prize,
+      })),
+    })),
+  };
+}
+
+const actions = {
+  overview,
+
+  async saveContest(input) {
+    if (input.id) {
+      const current = await requireContest(input.id, ['scheduled', 'active']);
+      if (!await updateContest(current.id, await readContestInput(input, current))) {
+        fail('Konkurs holati o\'zgardi, sahifani yangilang.');
+      }
+    } else if (!await createContest(await readContestInput(input))) {
+      fail('Avval ochiq konkursni yakunlang.');
+    }
+    return overview();
+  },
+
+  async cancelContest(input) {
+    const c = await requireContest(input.id, ['scheduled', 'active']);
+    await moveContest(c.id, c.status, 'cancelled');
+    return overview();
+  },
+
+  async resend(input) {
+    const kind = input.kind === 'end' ? 'end' : 'start';
+    const c = await requireContest(input.id, kind === 'end' ? ['finished'] : ['active']);
+    if (!await resendAnnouncement(c, kind)) fail("E'lon yuborilmadi. Bot kanalda admin ekanini tekshiring.");
+    return overview();
+  },
+
+  async addChat(input) {
+    let chat;
+    try {
+      chat = await syncChat(parseChatRef(input.chat));
+    } catch (e) {
+      if (e instanceof EndpointError) throw e;
+      fail("Kanal topilmadi. Avval botni kanalga admin qiling.");
+    }
+    if (!chat.bot_admin) {
+      if (!chat.required) await deleteChat(chat.chat_id);
+      fail(`Bot "${chat.title}" kanalida admin emas.`);
+    }
+    return overview();
+  },
+
+  async setRequired(input) {
+    const id = Number(input.chatId);
+    if (!await getChat(id)) fail('Kanal topilmadi.');
+    if (input.required === true) {
+      let chat;
+      try {
+        chat = await syncChat(id);
+      } catch {
+        fail("Kanalga ulanib bo'lmadi. Bot admin ekanini tekshiring.");
+      }
+      if (!chat.bot_admin) fail(`Bot "${chat.title}" kanalida admin emas.`);
+      if (!chat.url) fail("Yopiq kanal uchun botga taklif havolasi yaratish huquqini bering.");
+    }
+    await setChatRequired(id, input.required === true);
+    return overview();
+  },
+
+  async participants(input) {
+    const c = await requireContest(input.id, ['active', 'finishing', 'finished']);
+    const rows = await searchParticipants(c.id, cleanText(input.query, 64, 'Qidiruv'));
+    return rows.map((p) => ({
+      id: p.user_id, name: p.first_name, username: p.username, score: p.score,
+      invited: p.invited, subscribed: p.verified === 1, banned: p.banned === 1,
+    }));
+  },
+
+  async setBanned(input) {
+    const c = await requireContest(input.id, ['active', 'finishing']);
+    if (!await setBanned(c.id, Number(input.userId), input.banned === true)) fail('Ishtirokchi topilmadi.');
+    return true;
+  },
+};
+
+export default async function (input, ctx) {
+  if (!isAdmin(ctx.initData.user.id)) throw new EndpointError("Ruxsat yo'q.", { code: 'FORBIDDEN' });
+  if (!Object.hasOwn(actions, input.action)) throw new EndpointError("Noma'lum amal.");
+  return actions[input.action](input);
+}

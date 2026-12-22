@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Konkurs</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+  <nav id="tabs" class="tabs" hidden>
+    <button type="button" data-tab="home">Konkurs</button>
+    <button type="button" data-tab="admin">Boshqaruv</button>
+  </nav>
+  <main id="home"><p class="loading">Yuklanmoqda…</p></main>
+  <main id="admin" hidden></main>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
