@@ -2,7 +2,7 @@
 import { api, cache } from 'sdk';
 import { ADMIN_IDS } from './config.js';
 import { esc, isMemberStatus } from './util.js';
-import { requiredChats, saveChat, setVerified, getChat, getParticipant } from './store.js';
+import { requiredChats, saveChat, setVerified, getChat, getParticipant, getUser } from './store.js';
 
 export async function getBot() {
   const hit = await cache.get('bot');
@@ -79,19 +79,21 @@ export async function refreshParticipant(contest, participant) {
     changed = await setVerified(contest.id, participant, true);
   }
   const fresh = await getParticipant(contest.id, participant.user_id);
-  if (changed && participant.verified_at === null && fresh.invited_by && !fresh.banned) {
-    await notifyInviter(contest.id, fresh.invited_by);
+  if (changed && participant.verified_at == null && fresh.invited_by && !fresh.banned) {
+    await notifyInviter(contest.id, fresh.invited_by, fresh.user_id);
   }
   return { ...check, participant: fresh };
 }
 
-async function notifyInviter(contestId, inviterId) {
+async function notifyInviter(contestId, inviterId, friendId) {
   const inviter = await getParticipant(contestId, inviterId);
   if (!inviter) return;
+  const name = (await getUser(friendId))?.first_name ?? "Do'stingiz";
   try {
     await api.sendMessage({
       chat_id: inviterId,
-      text: `🎉 Do'stingiz konkursga qo'shildi! Ballingiz: ${inviter.score}`,
+      text: `🎉 <b>${esc(name)}</b> taklifingiz bilan konkursga qo'shildi!\n\n📊 Ballingiz: <b>${inviter.score}</b>`,
+      parse_mode: 'HTML',
     });
   } catch (e) {
     console.warn('taklifchiga xabar yuborilmadi', inviterId, e.description ?? e.message);

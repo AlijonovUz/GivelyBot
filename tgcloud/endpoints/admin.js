@@ -8,7 +8,8 @@ import {
 } from '../lib/store.js';
 import { getPhoto } from '../lib/photo.js';
 import { getBot, syncChat } from '../lib/telegram.js';
-import { resendAnnouncement } from '../lib/announce.js';
+import { resendAnnouncement, sendPreview } from '../lib/announce.js';
+import { advanceQuietly, wake } from '../lib/lifecycle.js';
 
 const fail = (text) => { throw new EndpointError(text); };
 
@@ -58,6 +59,7 @@ async function requireContest(id, statuses) {
 }
 
 async function overview() {
+  await advanceQuietly();
   const contest = await getOpenContest();
   return {
     bot: (await getBot()).username,
@@ -94,6 +96,7 @@ const actions = {
     } else if (!await createContest(await readContestInput(input))) {
       fail('Avval ochiq konkursni yakunlang.');
     }
+    await wake();
     return overview();
   },
 
@@ -108,6 +111,17 @@ const actions = {
     const c = await requireContest(input.id, kind === 'end' ? ['finished'] : ['active']);
     if (!await resendAnnouncement(c, kind)) fail("E'lon yuborilmadi. Bot kanalda admin ekanini tekshiring.");
     return overview();
+  },
+
+  // Ikkala postni namuna sifatida adminning o'ziga yuboradi.
+  async preview(input, userId) {
+    const c = await requireContest(input.id, ['scheduled', 'active', 'finishing']);
+    try {
+      await sendPreview(c, userId);
+    } catch {
+      fail("Namuna yuborilmadi. Avval botga /start yozing.");
+    }
+    return true;
   },
 
   async addChat(input) {
@@ -147,7 +161,7 @@ const actions = {
     const rows = await searchParticipants(c.id, cleanText(input.query, 64, 'Qidiruv'));
     return rows.map((p) => ({
       id: p.user_id, name: p.first_name, username: p.username, score: p.score,
-      invited: p.invited, subscribed: p.verified === 1, banned: p.banned === 1,
+      invited: p.invited, inviter: p.inviter, subscribed: p.verified === 1, banned: p.banned === 1,
     }));
   },
 
@@ -167,5 +181,5 @@ const actions = {
 export default async function (input, ctx) {
   if (!isAdmin(ctx.initData.user.id)) throw new EndpointError("Ruxsat yo'q.", { code: 'FORBIDDEN' });
   if (!Object.hasOwn(actions, input.action)) throw new EndpointError("Noma'lum amal.");
-  return actions[input.action](input);
+  return actions[input.action](input, ctx.initData.user.id);
 }

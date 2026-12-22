@@ -1,6 +1,6 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { sqlite, tg, setMember, store, queue, BotApiError } from './sdk-mock.mjs';
+import { checkHtml, sqlite, tg, setMember, store, queue, BotApiError } from './sdk-mock.mjs';
 import '../tgcloud/schema.js';
 import onMessage from '../tgcloud/handlers/message.js';
 import onCallback from '../tgcloud/handlers/callback_query.js';
@@ -38,7 +38,11 @@ const form = (o = {}) => ({
   winnersCount: 3, prizes: ['iPhone', 'AirPods', 'Kitob'], announceChatId: CH, ...o,
 });
 async function drain() {
-  for (let i = 0; queue.length && i < 500; i++) await finalize(queue.shift().input);
+  for (let i = 0; i < 500; i++) {
+    const at = queue.findIndex((q) => q.name === 'finalize');
+    if (at < 0) return;
+    await finalize(queue.splice(at, 1)[0].input);
+  }
 }
 async function begin(o) { await call(1, 'saveContest', form(o)); await tick(); }
 async function invite(inviter, id) {
@@ -155,26 +159,67 @@ test('yakunda flood limiti bo\'lsa kutib davom etadi', async () => {
   await begin();
   await start(10); await member(CH, 10, 'member'); await invite(10, 11);
   clock = parseLocalTime('2027-01-02T10:00');
-  await tick();
+  queue.length = 0;
   let n = 0;
   tg.fail = (m) => (m === 'getChatMember' && n++ === 0 ? new BotApiError(429, 'Too Many Requests', { retry_after: 7 }) : null);
-  await finalize(queue.shift().input);
+  await tick();
+  assert.equal(status(), 'finishing');
   assert.equal(queue[0].opts.delay, 8);
   await drain();
   assert.equal(status(), 'finished');
 });
 
 test('to\'xtab qolgan finalize qayta ishga tushadi', async () => {
-  await begin();
+  await begin({ winnersCount: 1, prizes: ['iPhone'] });
+  await start(10); await member(CH, 10, 'member');
+  for (let i = 100; i < 130; i++) await invite(10, i);
   clock = parseLocalTime('2027-01-02T10:00');
   await tick();
+  assert.equal(status(), 'finishing');
   queue.length = 0; // task yo'qoldi
-  clock += 200;
   await tick();
-  assert.equal(queue.length, 1);
-  await drain();
+  assert.equal(status(), 'finishing', 'bir daqiqagacha kutadi');
+  clock += 61;
+  await tick();
   assert.equal(status(), 'finished');
-  assert.match(posts().at(-1).text, /g'olib aniqlanmadi/);
+});
+
+test('cron umuman ishlamasa ham: ilova yoki bot ochilganda konkurs yuradi', async () => {
+  await call(1, 'saveContest', form({ startsAt: '2027-01-01T11:00' }));
+  assert.equal((await app(10)).contest.status, 'scheduled');
+  clock += 3600;
+  assert.equal((await app(10)).contest.status, 'active');
+  assert.equal(posts().length, 1);
+  await app(10); await start(11);
+  assert.equal(posts().length, 1);
+  clock = parseLocalTime('2027-01-02T10:00');
+  await start(12);
+  assert.equal(status(), 'finished');
+  assert.equal(posts().length, 2);
+});
+
+test('wake: aniq vaqtga task, 24 soatdan uzoq bo\'lsa zanjir', async () => {
+  await call(1, 'saveContest', form({ startsAt: '2027-01-01T10:30', endsAt: '2027-01-04T10:00' }));
+  assert.deepEqual(queue.map((q) => [q.name, q.opts.delay]), [['tick', 1800]]);
+  for (let i = 0; i < 20 && queue.length; i++) {
+    const q = queue.shift();
+    clock += q.opts.delay;
+    await (q.name === 'tick' ? tick : finalize)(q.input);
+    if (status() === 'finished') break;
+  }
+  assert.equal(status(), 'finished');
+  assert.ok(clock - parseLocalTime('2027-01-04T10:00') < 5);
+  assert.equal(posts().length, 2);
+});
+
+test('postlar namunasi faqat adminga boradi', async () => {
+  await begin();
+  tg.sent.length = 0;
+  const { contest } = await call(1, 'overview');
+  await call(1, 'preview', { id: contest.id });
+  assert.deepEqual(tg.sent.map((m) => m.chat_id), [1, 1, 1]);
+  assert.match(tg.sent[2].text, /AirPods/);
+  assert.match(tg.sent[1].link_preview_options.url, /img\/start\.jpg$/);
 });
 
 test('keyin qo\'shilgan kanal eski ishtirokchining ballini olmaydi', async () => {
@@ -216,7 +261,7 @@ test('Mini App holati va o\'rin', async () => {
   await start(10); await member(CH, 10, 'member'); await invite(10, 11);
   const s = await app(10);
   assert.equal(s.link, 'https://t.me/konkurs_test_bot?start=ref_10');
-  assert.deepEqual(s.me, { score: 1, rank: 1, banned: false });
+  assert.deepEqual(s.me, { score: 1, rank: 1, pending: 0, banned: false });
   assert.equal(s.participants, 2);
   const n = await app(50, {}, 'ref_10');
   assert.equal(n.subscribed, false);
@@ -280,4 +325,73 @@ test('profil rasmlari: TOP 3, rasmi yo\'q odam, xato va yakundan keyin', async (
   clock = parseLocalTime('2027-01-02T10:00');
   await tick(); await drain();
   assert.deepEqual((await photos()).map((p) => p.key), (await app(10)).last.winners.map((w) => w.key));
+});
+
+const said = (id) => tg.sent.filter((m) => m.chat_id === id).map((m) => m.text);
+
+test('havola -> /start -> obuna -> Mini App\'da tekshirish: ball va xabar (chat_member kelmasa ham)', async () => {
+  await begin();
+  await start(10); await member(CH, 10, 'member');
+  await start(11, 'ref_10');
+  assert.equal((await app(11)).subscribed, false);
+  setMember(CH, 11, 'member');
+  assert.equal((await app(11, { check: true })).subscribed, true);
+  assert.equal(row(10).score, 1);
+  assert.equal(said(10).filter((t) => /qo'shildi/.test(t)).length, 1);
+});
+
+test('avval o\'zi ochib, obuna bo\'lmagan odamni keyin do\'sti taklif qilsa, ball beradi', async () => {
+  await begin();
+  await start(10); await member(CH, 10, 'member');
+  await app(11);               // havolasiz ochdi
+  await start(11, 'ref_10');   // keyin do'stining havolasi
+  setMember(CH, 11, 'member');
+  await press(11, 'check');
+  assert.equal(row(11).invited_by, 10);
+  assert.equal(row(10).score, 1);
+});
+
+test('taklif hisoblanmasa sababi aytiladi, kutilayotgan do\'st ko\'rinadi', async () => {
+  await begin();
+  await start(10); await member(CH, 10, 'member');
+  await start(20); await member(CH, 20, 'member');
+  await start(20, 'ref_10');
+  assert.match(said(20).at(-1), /allaqachon qatnashyapsiz/);
+  assert.equal(row(20).invited_by, null);
+  await start(11, 'ref_10');
+  assert.match(said(11).at(-1), /Sizni <b>U10<\/b> taklif qildi/);
+  assert.equal((await app(10)).me.pending, 1);
+  await start(11, 'ref_20');
+  assert.match(said(11).at(-1), /avvalroq<\/i> <b>U10/);
+  await start(10, 'ref_11'); // halqa
+  assert.equal(row(10).invited_by, null);
+  await member(CH, 11, 'member');
+  assert.match(said(10).at(-1), /U11<\/b> taklifingiz bilan/);
+  assert.equal((await app(10)).me.pending, 0);
+  const { contest } = await call(1, 'overview');
+  const people = await call(1, 'participants', { id: contest.id, query: '11' });
+  assert.equal(people[0].inviter, 'U10');
+});
+
+test('hamma xabar: maxsus belgili ism, eng uzun matnlar, teglar joyida', async () => {
+  assert.throws(() => checkHtml('<b>x'), /unclosed/);
+  assert.throws(() => checkHtml('a < b'), /unescaped/);
+  const odd = (id, text) => onMessage({ chat: { id, type: 'private' }, from: user(id, { first_name: `<i>&"${id}` }), text });
+  const long = { title: '<'.repeat(100), description: '&'.repeat(1500), winnersCount: 20, prizes: Array(20).fill('>'.repeat(80)) };
+  await odd(10, '/start');
+  await call(1, 'saveContest', form({ ...long, startsAt: '2027-01-01T11:00' }));
+  await odd(10, '/start');
+  clock += 3600;
+  await odd(10, '/start'); await member(CH, 10, 'member');
+  for (let i = 100; i < 125; i++) { await odd(i, '/start'); await member(CH, i, 'member'); }
+  for (let i = 100; i < 125; i++) { await odd(500 + i, `/start ref_${i}`); await member(CH, 500 + i, 'member'); }
+  await odd(10, '/start ref_10'); await odd(100, '/start ref_10'); await odd(601, '/start ref_101');
+  await odd(100, '/top'); await odd(1, '/admin'); await odd(1, '/id');
+  await call(1, 'preview', { id: (await call(1, 'overview')).contest.id });
+  clock = parseLocalTime('2027-01-02T10:00');
+  await tick(); await drain();
+  await odd(10, '/start');
+  assert.equal(status(), 'finished');
+  assert.equal(posts().length, 2);
+  assert.equal(tg.sent.filter((m) => m.chat_id === 1 && /yuborilmadi/.test(m.text)).length, 0);
 });

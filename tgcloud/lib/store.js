@@ -165,18 +165,27 @@ export function getParticipant(contestId, userId) {
   );
 }
 
-// Ishtirokchini konkursga qo'shadi. Allaqachon bor bo'lsa, taklifchi o'zgarmaydi.
+// Taklifchi: botga ma'lum odam, o'zi emas va u ham shu odam taklifi bilan kelmagan.
+const INVITER = `(SELECT r.id FROM users r WHERE r.id = :ref AND r.id <> :u
+  AND NOT EXISTS (SELECT 1 FROM participants p
+    WHERE p.contest_id = :c AND p.user_id = :ref AND p.invited_by = :u))`;
+
+// Ishtirokchini konkursga qo'shadi. Birinchi taklifchi o'zgarmaydi. Botni avval havolasiz ochgan odam
+// obunasini hali tasdiqlatmagan bo'lsa, keyin ochgan havolasi hisobga olinadi.
 export async function joinContest(contestId, userId, refId) {
   await db.run(
     `INSERT INTO participants (contest_id, user_id, invited_by, joined_at)
-     VALUES (:c, :u,
-       (SELECT r.id FROM users r WHERE r.id = :ref AND r.id <> :u
-          AND NOT EXISTS (SELECT 1 FROM participants p
-            WHERE p.contest_id = :c AND p.user_id = :ref AND p.invited_by = :u)),
-       :now)
+     VALUES (:c, :u, ${INVITER}, :now)
      ON CONFLICT (contest_id, user_id) DO NOTHING`,
     { ':c': contestId, ':u': userId, ':ref': refId ?? null, ':now': now() },
   );
+  if (refId) {
+    await db.run(
+      `UPDATE participants SET invited_by = ${INVITER}
+       WHERE contest_id = :c AND user_id = :u AND invited_by IS NULL AND verified_at IS NULL`,
+      { ':c': contestId, ':u': userId, ':ref': refId },
+    );
+  }
   // Do'stlari undan oldin kirgan bo'lishi mumkin (eski havola orqali).
   await recountScore(contestId, userId);
   return getParticipant(contestId, userId);
@@ -270,11 +279,25 @@ export async function countParticipants(contestId) {
   return row.n;
 }
 
+// Havola orqali kirgan, lekin hali hamma kanalga obuna bo'lmagan do'stlar.
+export async function countPending(contestId, userId) {
+  const row = await db.get(
+    'SELECT count(*) AS n FROM participants WHERE contest_id = :c AND invited_by = :u AND verified = 0 AND banned = 0',
+    { ':c': contestId, ':u': userId },
+  );
+  return row.n;
+}
+
+export function getUser(id) {
+  return db.get('SELECT * FROM users WHERE id = :id', { ':id': id });
+}
+
 // Admin ro'yxati: bo'sh qidiruvda ball bo'yicha, aks holda ID, username yoki ism bo'yicha.
 export function searchParticipants(contestId, query) {
   const q = query.replace(/^@/, '').replace(/[\\%_]/g, '\\$&');
   return db.all(
     `SELECT p.user_id, p.score, p.verified, p.banned, u.first_name, u.username,
+       (SELECT i.first_name FROM users i WHERE i.id = p.invited_by) AS inviter,
        (SELECT count(*) FROM participants f
          WHERE f.contest_id = p.contest_id AND f.invited_by = p.user_id) AS invited
      FROM participants p JOIN users u ON u.id = p.user_id

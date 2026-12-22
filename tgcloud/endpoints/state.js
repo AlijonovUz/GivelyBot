@@ -3,9 +3,10 @@ import { cache } from 'sdk';
 import { isAdmin } from '../lib/config.js';
 import { now, parseRef } from '../lib/util.js';
 import {
-  countParticipants, getActiveContest, getLastFinished, getOpenContest,
+  countParticipants, countPending, getActiveContest, getLastFinished, getOpenContest,
   getRank, getTop, joinContest, requiredChats, saveUser,
 } from '../lib/store.js';
+import { advanceQuietly } from '../lib/lifecycle.js';
 import { refLink, refreshParticipant } from '../lib/telegram.js';
 
 const RECHECK_AFTER = 600; // obuna bo'lgan odam 10 daqiqada bir qayta tekshiriladi
@@ -23,6 +24,7 @@ const contestView = (c) => c && {
 export default async function (input, ctx) {
   const user = ctx.initData.user;
   await saveUser(user);
+  await advanceQuietly();
   const base = { now: now(), isAdmin: isAdmin(user.id) };
 
   const contest = await getActiveContest();
@@ -54,7 +56,7 @@ export default async function (input, ctx) {
     unknown,
     channels: me.verified ? [] : missing.map((c) => ({ title: c.title, url: c.url })),
     link: me.verified ? await refLink(user.id) : null,
-    me: { score: me.score, rank: await getRank(me), banned: me.banned === 1 },
+    me: { score: me.score, rank: await getRank(me), pending: await countPending(contest.id, user.id), banned: me.banned === 1 },
     top: top.map((u) => ({ key: u.key, name: u.first_name, score: u.score, me: u.user_id === user.id })),
   };
 }

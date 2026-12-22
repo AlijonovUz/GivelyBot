@@ -60,11 +60,28 @@ const methods = {
   getFileContent: (id) => tg.photos.get(Number(id.slice(1))),
   createChatInviteLink: () => ({ invite_link: 'https://t.me/+private' }),
 };
+// Telegram kabi: teglari noto'g'ri yoki juda uzun xabarni qabul qilmaydi.
+const TAGS = new Set(['b', 'i', 'u', 's', 'a', 'code', 'pre', 'blockquote', 'tg-spoiler']);
+export function checkHtml(html) {
+  const open = [];
+  for (const [, close, name] of html.matchAll(/<(\/?)([^\s>]*)[^>]*>/g)) {
+    if (!TAGS.has(name)) throw new BotApiError(400, `Bad Request: unsupported tag ${name}`);
+    if (!close) open.push(name);
+    else if (open.pop() !== name) throw new BotApiError(400, `Bad Request: unmatched end tag ${name}`);
+  }
+  if (open.length) throw new BotApiError(400, `Bad Request: unclosed ${open}`);
+  const plain = html.replace(/<[^>]*>/g, '');
+  if (/[<>]|&(?!lt;|gt;|amp;|quot;)/.test(plain)) throw new BotApiError(400, `Bad Request: unescaped text ${plain}`);
+  if (plain.replace(/&\w+;/g, '.').length > 4096) throw new BotApiError(400, 'Bad Request: message is too long');
+}
+
 export const api = new Proxy({}, {
   get: (_, method) => async (params = {}) => {
     const err = tg.fail?.(method, params);
     if (err) throw err;
     if (methods[method]) return methods[method](params);
+    if (params.parse_mode === 'HTML') checkHtml(params.text);
+    else if (/<\/?\w+>/.test(params.text ?? '')) throw new BotApiError(400, `parse_mode yo'q: ${params.text}`);
     tg.sent.push({ method, ...params });
     return { message_id: tg.sent.length };
   },

@@ -16,6 +16,8 @@
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+html { scrollbar-width: none; }
+html::-webkit-scrollbar { display: none; }
 body {
   margin: 0; background: var(--night); color: var(--text);
   font: 16px/1.4 Onest, system-ui, sans-serif; -webkit-text-size-adjust: 100%;

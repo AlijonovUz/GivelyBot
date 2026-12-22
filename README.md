@@ -38,10 +38,11 @@ Bunda `npm run setup` kerak emas. Kodni faqat repo orqali o'zgartiring: `--force
 | `tgcloud/schema.js` | Jadvallar |
 | `tgcloud/lib/store.js` | Hamma SQL so'rovlar |
 | `tgcloud/lib/telegram.js` | Obunani tekshirish, kanal ulash |
+| `tgcloud/lib/lifecycle.js` | Boshlash, tugatish, g'oliblarni aniqlash (cron'siz ham ishlaydi) |
 | `tgcloud/lib/announce.js` | Kanal e'lonlari |
 | `tgcloud/handlers/` | Bot xabarlari, kanalga kirish-chiqish |
 | `tgcloud/endpoints/` | Mini App API: `state`, `photos`, `admin` |
-| `tgcloud/tasks/` | `tick` har daqiqa, `finalize` g'oliblarni aniqlaydi |
+| `tgcloud/tasks/` | `tick` holatni vaqtga qarab yurgizadi, `finalize` yakuniy tekshiruv |
 | `webapp/` | Mini App, build kerak emas |
 
 Qoidalar va tradeoff'lar: [docs/design.md](docs/design.md).

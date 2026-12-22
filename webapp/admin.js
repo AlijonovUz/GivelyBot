@@ -43,6 +43,22 @@ const resendButton = (id, kind) => el('button', {
 
 const STATUS = { scheduled: 'Boshlanishi kutilmoqda', active: 'Davom etyapti', finishing: "G'oliblar aniqlanmoqda" };
 
+// E'lonlarni bot o'zi yuboradi, admin faqat namunasini ko'radi.
+function postsCard(c) {
+  const channel = data.chats.find((x) => x.id === c.announceChatId)?.title ?? 'Kanal';
+  const start = { 0: "boshlanganda o'zi chiqadi", 1: 'yuborildi', 2: 'yuborilmadi' }[c.startAnnounced];
+  return el('section', { class: 'card' },
+    el('h2', {}, "E'lonlar"),
+    el('p', { class: 'muted' }, `${channel} kanaliga bot o'zi yuboradi, post yozish shart emas.`),
+    el('ul', { class: 'lines', style: 'margin:6px 0 10px' },
+      el('li', {}, icon('channel'), el('span', { class: 'grow' }, 'Boshlanish posti', el('small', { class: c.startAnnounced === 2 && 'warn' }, start))),
+      el('li', {}, icon('cup'), el('span', { class: 'grow' }, "G'oliblar posti", el('small', {}, "tugaganda o'zi chiqadi")))),
+    el('button', {
+      type: 'button', class: 'wide',
+      onclick: action(async () => { await send('preview', { id: c.id }); toast('Namuna botdagi chatingizga yuborildi'); }),
+    }, "Postlar namunasini ko'rish"));
+}
+
 function contestHome() {
   const c = data.contest;
   const leaders = el('ol', { class: 'lines' }, el('li', { class: 'muted' }, 'Yuklanmoqda…'));
@@ -70,6 +86,7 @@ function contestHome() {
     el('div', { class: 'stats' }, stat(c.participants, 'ishtirokchi'),
       stat(data.chats.filter((x) => x.required).length, 'kanal'), stat(c.winnersCount, 'sovrin')),
     c.status !== 'scheduled' && el('section', { class: 'card' }, el('h2', {}, 'Oldindagilar'), leaders),
+    postsCard(c),
     c.status !== 'finishing' && el('button', { type: 'button', class: 'wide', onclick: () => { editing = true; render(); scrollTo(0, 0); } }, 'Konkursni tahrirlash'),
   ];
 }
@@ -184,7 +201,7 @@ function peoplePane() {
   const personRow = (p) => el('li', { class: 'racer' }, face(p.id, { off: p.banned }),
     el('span', { class: 'grow' }, el('b', {}, `${p.name}, ${p.score}`),
       el('small', { class: !p.banned && !p.subscribed && 'warn' }, p.banned ? 'Reytingdan chetlatilgan'
-        : !p.subscribed ? "Kanallarga obuna emas" : `${handle(p)}, ${p.invited} kirgan`)),
+        : !p.subscribed ? `Obuna emas, ${p.inviter ? `${p.inviter} taklif qilgan` : "o'zi kirgan"}` : `${p.inviter ? `${p.inviter} taklif qilgan` : "o'zi kirgan"}, ${p.invited} do'sti`)),
     el('button', {
       type: 'button',
       class: p.banned ? 'unban small' : 'ban small',

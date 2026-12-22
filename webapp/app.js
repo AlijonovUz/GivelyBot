@@ -40,8 +40,18 @@ function drawClock() {
   }
   if (left === 0) {
     clockTarget = null;
-    setTimeout(() => load().catch(() => {}), 3000);
+    waitForChange(last?.contest?.status);
   }
+}
+
+// Vaqt tugaganda holat o'zgarguncha tez-tez so'raydi, keyin odatdagi 20 soniyalik yangilanish qoladi.
+function waitForChange(status, tries = 5) {
+  const title = document.getElementById('count-title');
+  if (title) title.textContent = 'Boshlanmoqda…';
+  setTimeout(async () => {
+    await load().catch(() => {});
+    if (tries > 1 && last?.contest?.status === status) waitForChange(status, tries - 1);
+  }, 2000);
 }
 
 // ---------- Sahna ----------
@@ -158,6 +168,8 @@ function standing(s) {
       el('span', { class: 'muted' }, winning ? 'sovrin sizda' : `sovringacha ${left} do'st`)),
     el('div', { class: 'meter', 'aria-hidden': 'true' }, el('i', { style: `width:${winning ? 100 : Math.round((score / (score + left)) * 100)}%` })),
     el('p', { class: 'muted', style: 'margin-top:12px' }, goal(s)),
+    s.me.pending > 0 && el('p', { class: 'warn', style: 'margin-top:6px;font-size:15px' },
+      `${s.me.pending} ta do'stingiz havolani ochgan, lekin hali hamma kanalga obuna bo'lmagan.`),
     el('div', { class: 'mine-link' },
       el('span', {}, s.link.replace('https://', '')),
       el('button', { type: 'button', class: 'small', onclick: () => copyLink(s.link) }, 'Nusxalash')));
@@ -181,7 +193,7 @@ function info(c) {
     c.description && el('details', {}, el('summary', {}, 'Konkurs haqida'), el('div', { class: 'prose' }, c.description)),
     el('details', {}, el('summary', {}, 'Ball qanday hisoblanadi'),
       el('div', { class: 'prose' },
-        el('p', {}, "Do'stingiz havolangiz orqali kirib, hamma kanalga obuna bo'lganda 1 ball yoziladi."),
+        el('p', {}, "Do'stingiz havolangiz orqali kirib, hamma kanalga obuna bo'lganda 1 ball yoziladi. Allaqachon qatnashayotgan odam hisoblanmaydi."),
         el('p', {}, 'U kanaldan chiqib ketsa, ball olib tashlanadi. Qaytsa, tiklanadi.'),
         el('p', {}, "Ball teng bo'lsa, shu natijaga oldin yetgan yuqori turadi."))),
   ];
@@ -227,7 +239,7 @@ function screen(s) {
   if (!c) return s.last ? finished(s.last) : [stage({ title: "Hozir konkurs yo'q", note: "Yangisi boshlanganda kanalda e'lon qilamiz." })];
   if (c.status === 'scheduled') {
     return [prizeStage(c), page(false,
-      el('h2', { style: 'text-align:center' }, 'Boshlanishiga qoldi'), bigClock(c.startsAt), info(c))];
+      el('h2', { id: 'count-title', style: 'text-align:center' }, 'Boshlanishiga qoldi'), bigClock(c.startsAt), info(c))];
   }
   if (c.status !== 'active' || !('subscribed' in s)) {
     return [stage({ top: c.title, image: 'cup', title: "G'oliblar aniqlanmoqda", note: 'Obunalar qayta tekshirilyapti. Natija kanalda va shu yerda chiqadi.' })];

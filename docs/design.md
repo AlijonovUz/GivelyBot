@@ -7,6 +7,7 @@ Referral konkurs boti. Kim ko'p do'st taklif qilsa, o'sha g'olib. Bot ko'p marta
 - Ball har konkursda 0 dan boshlanadi. `(contest_id, user_id)` yagona: bir odam bir konkursda faqat bir marta va bitta taklifchiga hisoblanadi.
 - Ball do'st barcha majburiy kanallarga obuna bo'lganda yoziladi. Chiqib ketsa olinadi, qaytsa tiklanadi.
 - O'zini taklif qilish, shu konkursda allaqachon qatnashayotgan odamni taklif qilish va ikki kishining bir-birini taklif qilishi ball bermaydi.
+- Botni avval havolasiz ochgan, lekin obunasi tasdiqlanmagan odamni keyin taklif qilish mumkin.
 - Reytingda turish uchun ishtirokchining o'zi ham obuna bo'lishi kerak.
 - Ball teng bo'lsa, shu natijaga oldin yetgan yuqori turadi.
 - Konkurs o'rtasida qo'shilgan kanal faqat shundan keyin qo'shilganlar uchun majburiy. Aks holda eski ishtirokchilar o'zi bilmagan holda ball yo'qotardi.
@@ -14,7 +15,7 @@ Referral konkurs boti. Kim ko'p do'st taklif qilsa, o'sha g'olib. Bot ko'p marta
 
 ## Holatlar
 `scheduled -> active -> finishing -> finished`, yoki `cancelled`.
-`tick` task'i har daqiqa ishlaydi va holatni almashtiradi.
+Holatni `lifecycle.advance()` almashtiradi. U uch joydan chaqiriladi: aniq vaqtga qo'yilgan task, har daqiqalik cron va foydalanuvchi bot yoki ilovani ochganda. Bittasi to'xtasa ham konkurs yuradi.
 `finishing` paytida `finalize` g'oliblikka da'vogarlar va ularning do'stlari obunasini qayta tekshiradi: TOP N ichida tekshirilmagan odam qolmaguncha.
 
 ## Ball nega drift bo'lmaydi

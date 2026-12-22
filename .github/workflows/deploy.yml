@@ -29,3 +29,8 @@ jobs:
       - run: npx tgcloud migrate --safe
         env:
           TGCLOUD_TOKEN: ${{ secrets.TGCLOUD_TOKEN }}
+      # Tashxis: cron jadvali va webhook holati Actions logida ko'rinadi.
+      - run: npx tgcloud tasks && npx tgcloud webhook
+        continue-on-error: true
+        env:
+          TGCLOUD_TOKEN: ${{ secrets.TGCLOUD_TOKEN }}
