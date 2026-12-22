@@ -1,6 +1,7 @@
 import {
   action, badge, call, confirmDialog, el, face, icon, loadPhotos, openTelegram, showTime, tile, toInput, toast,
 } from './lib.js';
+import { addDays, chatField, dateField, nextHour } from './picker.js';
 
 let root;
 let data;
@@ -77,21 +78,22 @@ function buildForm() {
   const c = data.contest;
   const title = el('input', { maxlength: 100, required: true, value: c?.title ?? '' });
   const description = el('textarea', { maxlength: 1500, value: c?.description ?? '' });
-  const startsAt = el('input', {
-    type: 'datetime-local', required: true, disabled: c?.status === 'active', value: c && toInput(c.startsAt),
+  const startsAt = dateField({
+    name: 'Boshlanishi', value: c && toInput(c.startsAt), disabled: c?.status === 'active', suggest: nextHour,
   });
-  const endsAt = el('input', { type: 'datetime-local', required: true, value: c && toInput(c.endsAt) });
-  const channel = el('select', { required: true });
-
-  // Yangi ulangan kanal forma qayta yaratilmasdan ro'yxatga tushadi.
-  const drawChannels = () => {
-    const chosen = channel.value || c?.announceChatId;
-    const usable = data.chats.filter((x) => x.canPost);
-    channel.replaceChildren(...(usable.length
-      ? usable.map((x) => el('option', { value: x.id }, x.title))
-      : [el('option', { value: '' }, "Avval kanal qo'shing")]));
-    if (usable.some((x) => String(x.id) === String(chosen))) channel.value = chosen;
-  };
+  const endsAt = dateField({
+    name: 'Tugashi',
+    value: c && toInput(c.endsAt),
+    suggest: () => addDays(startsAt.value ?? nextHour(), 7),
+    // Tugash kuni bugundan ham, boshlanish kunidan ham oldin bo'lmasin.
+    min: () => [startsAt.value, nextHour()].filter(Boolean).sort().at(-1).slice(0, 10),
+  });
+  const channel = chatField({
+    name: "E'lon chiqadigan kanal",
+    value: c?.announceChatId ?? null,
+    options: () => data.chats.filter((x) => x.canPost),
+    onEmpty: () => { pane = 'chats'; render(); scrollTo(0, 0); },
+  });
 
   // Son kamayib yana ko'paysa, kiritilgan sovrinlar saqlanib qoladi.
   const prizes = [...(c?.prizes ?? [])];
@@ -123,7 +125,7 @@ function buildForm() {
       endsAt: endsAt.value,
       winnersCount: count,
       prizes: Array.from({ length: count }, (_, i) => prizes[i] ?? ''),
-      announceChatId: Number(channel.value),
+      announceChatId: channel.value,
     });
     form = null;
     editing = false;
@@ -135,13 +137,14 @@ function buildForm() {
   const node = el('form', { class: 'stack', onsubmit: submit },
     field('Nomi', title),
     field('Tavsif', description),
-    el('div', { class: 'pair' }, field('Boshlanishi (Toshkent vaqti)', startsAt), field('Tugashi (Toshkent vaqti)', endsAt)),
+    el('div', { class: 'pair' }, startsAt.node, endsAt.node),
+    el('p', { class: 'muted', style: 'margin-top:8px' }, "Vaqtlar Toshkent bo'yicha."),
     el('section', { class: 'card' },
       el('div', { class: 'step' },
         el('span', {}, el('h2', {}, "G'oliblar soni"), el('span', { class: 'muted' }, `1 dan ${data.maxWinners} gacha`)),
         el('div', {}, minus, output, plus)),
       prizeBox),
-    field("E'lon chiqadigan kanal", channel),
+    channel.node,
     el('button', { type: 'submit', class: 'hot wide' }, c ? "O'zgarishlarni saqlash" : 'Konkursni yaratish'),
     c && el('button', { type: 'button', class: 'wide', onclick: () => { editing = false; form = null; render(); } }, 'Orqaga'),
     c && el('button', {
@@ -155,7 +158,8 @@ function buildForm() {
         }
       }),
     }, 'Konkursni bekor qilish'));
-  return { node, drawChannels };
+  // Yangi ulangan kanal forma qayta yaratilmasdan ro'yxatga tushadi.
+  return { node, drawChannels: channel.draw };
 }
 
 function contestPane() {

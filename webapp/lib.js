@@ -97,6 +97,11 @@ const ICONS = {
   history: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/>',
   search: '<circle cx="11" cy="11" r="6.500"/><path d="m20 20-4.300-4.300"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  left: '<path d="m15 6-6 6 6 6"/>',
+  right: '<path d="m9 6 6 6-6 6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  calendar: '<rect x="3.500" y="5" width="17" height="15.500" rx="3.500"/><path d="M3.500 10h17M8 2.800v4M16 2.800v4"/>',
   minus: '<path d="M5 12h14"/>',
 };
 export const icon = (name) => svg('<svg class="icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
