@@ -118,11 +118,20 @@ function racers(top, prizes, me = null, final = false) {
   }
   if (!rows.length) return null;
 
+  // Reyting to'lmagan bo'lsa, nega qisqa ekani ko'rinib tursin.
+  const free = 10 - top.length;
+  const title = !final && el('div', { class: 'racers-head' }, el('h2', {}, 'TOP 10'),
+    el('span', { class: 'muted' }, free > 0 ? `${free} ta o'rin bo'sh` : ''));
+  const hint = !final && free > 0
+    && el('p', { class: 'muted', style: 'text-align:center' }, "Kamida 1 ta do'st taklif qilganlar shu yerda chiqadi.");
+
   const mine = rows.findIndex((r) => r.mine);
   const cut = !final && !showAll && rows.length > SHORT;
   const visible = !cut ? rows : mine >= SHORT ? [...rows.slice(0, SHORT - 1), rows[mine]] : rows.slice(0, SHORT);
   return [
+    title,
     el('ol', { class: 'racers' }, visible.map(racer)),
+    hint,
     !final && rows.length > SHORT && el('button', {
       type: 'button', class: 'plain', 'aria-expanded': String(showAll), onclick: () => { showAll = !showAll; render(last); },
     }, showAll ? "Qisqa ko'rinish" : "TOP 10 ni ko'rish"),
