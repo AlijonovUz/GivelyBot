@@ -64,7 +64,7 @@ button.plain { background: none; box-shadow: none; color: var(--muted); }
 :focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 
 /* Sahifa */
-.page { display: flex; flex-direction: column; gap: 12px; max-width: 560px; margin: 0 auto; padding: 18px 16px calc(32px + env(safe-area-inset-bottom)); }
+.page { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 560px; margin: 0 auto; padding: 18px 16px calc(32px + env(safe-area-inset-bottom)); }
 .page.above-bar { padding-bottom: calc(116px + env(safe-area-inset-bottom)); }
 .stage + .page { padding-top: 0; }
 .card { padding: 16px; border-radius: 26px; background: var(--glass); box-shadow: var(--edge); }
