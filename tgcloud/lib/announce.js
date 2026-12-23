@@ -1,5 +1,5 @@
 // Kanalga boshlanish va yakun e'lonlari.
-import { api, db } from 'sdk';
+import { api, db, kv } from 'sdk';
 import { MINI_APP_URL } from './config.js';
 import { getTop } from './store.js';
 import { esc, formatTime, typo } from './util.js';
@@ -8,8 +8,8 @@ import { alertAdmins, getBot } from './telegram.js';
 const MEDALS = ['🥇', '🥈', '🥉'];
 export const place = (n) => MEDALS[n - 1] ?? `${n}.`;
 
-export function prizeLines(prizes) {
-  return prizes.map((p, i) => `${place(i + 1)} ${esc(p || `${i + 1}-o'rin`)}`).join('\n');
+export function prizeLines(prizes, minimums = []) {
+  return prizes.map((p, i) => `${place(i + 1)} ${esc(p || `${i + 1}-o'rin`)}${minimums[i] ? ` (kamida ${minimums[i]} ta do'st)` : ''}`).join('\n');
 }
 
 // Do'stga boradigan post matni. Rasm osti 1024 belgidan oshmasin, shuning uchun 3 ta sovrin yetadi.
@@ -17,7 +17,7 @@ export function inviteText(c) {
   const rest = c.prizes.length - 3;
   return typo([
     `🎁 <b>${esc(c.title)}</b>`,
-    `<b>Sovrinlar</b>\n${prizeLines(c.prizes.slice(0, 3))}${rest > 0 ? `\nva yana ${rest} ta sovrin` : ''}`,
+    `<b>Sovrinlar</b>\n${prizeLines(c.prizes.slice(0, 3), c.minimums)}${rest > 0 ? `\nva yana ${rest} ta sovrin` : ''}`,
     `Do'stlaringizni taklif qiling va yuting.\nTugaydi: <b>${formatTime(c.ends_at)}</b> (Toshkent vaqti)`,
   ].join('\n\n'));
 }
@@ -28,7 +28,7 @@ function startText(c) {
     // Uzun tavsif yig'ilgan holda turadi, bossa ochiladi.
     c.description && (c.description.length > 300
       ? `<blockquote expandable>${esc(c.description)}</blockquote>` : esc(c.description)),
-    `<b>Sovrinlar</b>\n${prizeLines(c.prizes)}`,
+    `<b>Sovrinlar</b>\n${prizeLines(c.prizes, c.minimums)}`,
     "<b>Qanday qatnashiladi?</b>\n1. Pastdagi tugmani bosing.\n2. Kanallarga obuna bo'ling.\n"
       + "3. Havolangizni do'stlaringizga yuboring.",
     "Kim ko'p do'st taklif qilsa, o'sha yutadi.",
@@ -46,7 +46,8 @@ function endText(c) {
     `🏆 <b>${esc(c.title)}</b> yakunlandi!`,
     list.length
       ? `<b>${list.length === 1 ? "G'olib" : "G'oliblar"}</b>\n${list.join('\n')}`
-      : "Bu safar hech kim do'st taklif qilmadi, g'olib aniqlanmadi.",
+      : c.minimums.some(Boolean) ? "Bu safar hech kim sovrin shartini bajarmadi, g'olib aniqlanmadi."
+        : "Bu safar hech kim do'st taklif qilmadi, g'olib aniqlanmadi.",
     list.length ? 'Tabriklaymiz!' : '',
   ].filter(Boolean).join('\n\n');
 }
@@ -78,12 +79,86 @@ export async function sendPreview(contest, userId) {
     userId: top[i]?.user_id ?? userId,
     username: top[i]?.username ?? null,
     name: top[i]?.first_name ?? "G'olib ismi",
-    score: top[i]?.score ?? contest.prizes.length - i,
+    score: Math.max(top[i]?.score ?? contest.prizes.length - i, contest.minimums[i]),
     prize,
   }));
   await api.sendMessage({ chat_id: userId, parse_mode: 'HTML', text: "<b>Namuna.</b> Kanalga boshlanganda va tugaganda shu postlar o‘zi chiqadi." });
   await api.sendMessage({ chat_id: userId, ...await post(contest, 'start') });
   await api.sendMessage({ chat_id: userId, ...await post({ ...contest, winners }, 'end') });
+}
+
+// ---------- Kanaldagi boshlanish postini yangilash ----------
+
+// Post raqami kv'da: { chatId, messageId, pinned }. Kanal keyin almashtirilsa ham o'sha post tahrirlanadi.
+const postKey = (c) => `post:${c.id}:${c.created_at}`;
+export const getStartPost = (contest) => kv.get(postKey(contest));
+
+async function editStartPost(contest, { chatId, messageId }) {
+  try {
+    await api.editMessageText({ chat_id: chatId, message_id: messageId, ...await post(contest, 'start') });
+  } catch (e) {
+    if (!/message is not modified/i.test(e.description ?? '')) throw e;
+  }
+}
+
+// 'ok' | 'unknown' (post raqami saqlanmagan) | 'failed'. Konkurs allaqachon saqlangan, xato uni bekor qilmaydi.
+export async function refreshStartPost(contest) {
+  try {
+    const saved = await getStartPost(contest);
+    if (!saved) return 'unknown';
+    await editStartPost(contest, saved);
+    return 'ok';
+  } catch (e) {
+    console.warn('post tahrirlanmadi', e.description ?? e.message);
+    return 'failed';
+  }
+}
+
+// Postni kanal tepasiga qadaydi. Botga kanalda "Xabarlarni tahrirlash" huquqi kerak.
+export async function pinStartPost(contest) {
+  const saved = await getStartPost(contest);
+  if (!saved) return false;
+  try {
+    await api.pinChatMessage({ chat_id: saved.chatId, message_id: saved.messageId, disable_notification: true });
+    await kv.set(postKey(contest), { ...saved, pinned: true });
+    return true;
+  } catch (e) {
+    console.warn('post qadalmadi', e.description ?? e.message);
+    await alertAdmins(`pin${contest.id}`,
+      '⚠️ Konkurs posti kanalga qadalmadi. Kanal sozlamalarida botga “Xabarlarni tahrirlash” huquqini bering, keyin “Boshqaruv” → “Konkurs” bo\'limida “Postni qadash” tugmasini bosing.')
+      .catch(() => {});
+    return false;
+  }
+}
+
+// Konkurs tugasa yoki bekor qilinsa, eski post tepada qolib ketmaydi.
+export async function unpinStartPost(contest) {
+  try {
+    const saved = await getStartPost(contest);
+    if (!saved?.pinned) return;
+    await api.unpinChatMessage({ chat_id: saved.chatId, message_id: saved.messageId });
+    await kv.set(postKey(contest), { ...saved, pinned: false });
+  } catch (e) {
+    console.warn('post qadoqdan olinmadi', e.description ?? e.message);
+  }
+}
+
+// Raqami saqlanmagan postni havolasi orqali ulaydi. Begona post ustidan yozib yubormaslik uchun avval
+// uni adminga forward qilib o'qiydi: shu konkurs boshlangandan keyin chiqqan boshlanish posti bo'lishi shart.
+export async function linkStartPost(contest, chatId, messageId, adminId) {
+  const copy = await api.forwardMessage({
+    chat_id: adminId, from_chat_id: chatId, message_id: messageId, disable_notification: true,
+  });
+  try {
+    await api.deleteMessage({ chat_id: adminId, message_id: copy.message_id });
+  } catch (e) {
+    console.warn('nusxa o\'chirilmadi', e.description ?? e.message);
+  }
+  if (!/^🎁 [^]+? boshlandi!/u.test(copy.text ?? '') || !(copy.forward_origin?.date >= contest.starts_at)) return false;
+  await editStartPost(contest, { chatId, messageId });
+  await kv.set(postKey(contest), { chatId, messageId });
+  await pinStartPost(contest);
+  return true;
 }
 
 const MAX_ATTEMPTS = 5;
@@ -99,7 +174,19 @@ export async function announce(contest, kind) {
   if (claim.rowsAffected === 0) return false;
 
   try {
-    await api.sendMessage({ chat_id: contest.announce_chat_id, ...await post(contest, kind) });
+    const chatId = contest.announce_chat_id;
+    const sent = await api.sendMessage({ chat_id: chatId, ...await post(contest, kind) });
+    if (kind === 'start') {
+      // Post chiqib bo'ldi: raqamini saqlashdagi xato uni qayta yubortirmasin.
+      try {
+        await kv.set(postKey(contest), { chatId, messageId: sent.message_id });
+        await pinStartPost(contest);
+      } catch (e) {
+        console.warn('post raqami saqlanmadi', e.message);
+      }
+    } else {
+      await unpinStartPost(contest);
+    }
     return true;
   } catch (e) {
     await db.run(

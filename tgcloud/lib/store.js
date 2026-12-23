@@ -72,9 +72,12 @@ export function requiredChats(joinedAt) {
 
 function readContest(row) {
   if (!row) return null;
+  const prizes = JSON.parse(row.prizes);
+  const minimums = row.minimums ? JSON.parse(row.minimums) : [];
   return {
     ...row,
-    prizes: JSON.parse(row.prizes),
+    prizes,
+    minimums: prizes.map((_, i) => minimums[i] ?? 0),
     winners: row.winners ? JSON.parse(row.winners) : null,
   };
 }
@@ -119,6 +122,7 @@ const contestParams = (c) => ({
   ':ends': c.endsAt,
   ':count': c.winnersCount,
   ':prizes': JSON.stringify(c.prizes),
+  ':minimums': JSON.stringify(c.minimums),
   ':chat': c.announceChatId,
 });
 
@@ -126,8 +130,8 @@ const contestParams = (c) => ({
 export async function createContest(c) {
   const res = await db.run(
     `INSERT INTO contests
-       (title, description, starts_at, ends_at, winners_count, prizes, announce_chat_id, status, created_at)
-     SELECT :title, :descr, :starts, :ends, :count, :prizes, :chat, 'scheduled', :now
+       (title, description, starts_at, ends_at, winners_count, prizes, minimums, announce_chat_id, status, created_at)
+     SELECT :title, :descr, :starts, :ends, :count, :prizes, :minimums, :chat, 'scheduled', :now
      WHERE NOT EXISTS (
        SELECT 1 FROM contests WHERE status IN ('scheduled', 'active', 'finishing'))`,
     { ...contestParams(c), ':starts': c.startsAt, ':now': now() },
@@ -139,7 +143,7 @@ export async function createContest(c) {
 export async function updateContest(id, c) {
   const res = await db.run(
     `UPDATE contests SET title = :title, description = :descr, ends_at = :ends,
-       winners_count = :count, prizes = :prizes, announce_chat_id = :chat,
+       winners_count = :count, prizes = :prizes, minimums = :minimums, announce_chat_id = :chat,
        starts_at = CASE WHEN status = 'scheduled' THEN :starts ELSE starts_at END
      WHERE id = :id AND status IN ('scheduled', 'active')`,
     { ...contestParams(c), ':starts': c.startsAt, ':id': id },

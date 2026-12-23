@@ -57,18 +57,56 @@ function postsCard(c) {
     el('button', {
       type: 'button', class: 'wide',
       onclick: action(async () => { await send('preview', { id: c.id }); toast('Namuna botdagi chatingizga yuborildi'); }),
-    }, "Postlar namunasini ko'rish"));
+    }, "Postlar namunasini ko'rish"),
+    c.status === 'active' && c.postLinked && !c.postPinned && el('button', {
+      type: 'button', class: 'wide', style: 'margin-top:10px', onclick: action(() => apply('pinPost', { id: c.id }, 'Post kanalga qadaldi')),
+    }, 'Postni qadash'));
+}
+
+// Bot raqamini bilmaydigan post (yangilanishdan oldin chiqqan) uchun bir martalik ulash.
+function linkPostCard(c) {
+  const input = el('input', { required: true, maxlength: 200, inputmode: 'url', autocomplete: 'off', autocapitalize: 'off', placeholder: 'https://t.me/kanal/123' });
+  return el('form', {
+    class: 'card stack',
+    onsubmit: action(() => apply('linkPost', { id: c.id, url: input.value }, 'Kanaldagi post yangilandi')),
+  },
+  el('h2', {}, 'Kanaldagi postni ulash'),
+  el('p', { class: 'muted' }, "Bu post bot yangilanishidan oldin chiqqan. Havolasini bir marta kiriting: post hozirgi ma'lumotlar bilan yangilanadi, keyin konkursni tahrirlasangiz, o'zi o'zgaradi."),
+  field('Boshlanish postining havolasi', input),
+  el('button', { type: 'submit', class: 'wide' }, 'Ulash va yangilash'));
+}
+
+// Belgisi bor g'oliblar: admin hal qilmaguncha natija e'lon qilinmaydi.
+function heldCard(c) {
+  const decide = (w, approve) => action(async () => {
+    const question = approve
+      ? `${w.name} ${w.place}-o'rinda qolsinmi? Boshqa savol qolmasa, natija kanalga chiqadi.`
+      : `${w.name} chetlatilsinmi? O'rni keyingi odamga o'tadi. Boshqa savol qolmasa, natija kanalga chiqadi.`;
+    if (await confirmDialog(question)) await apply('decide', { id: c.id, userId: w.id, approve }, approve ? 'Tasdiqlandi' : 'Chetlatildi');
+  });
+  return el('section', { class: 'card stack' },
+    el('h2', {}, 'Qaroringiz kutilyapti'),
+    el('p', { class: 'muted' }, "Natija hali e'lon qilinmadi. Belgi isbot emas, avval do'stlarini ko'ring."),
+    c.held.map((w) => el('div', { class: 'held' },
+      el('div', { class: 'racer' }, face(w.id), el('span', { class: 'grow' }, el('b', {}, `${w.place}. ${w.name}, ${w.score}`),
+        w.prize && el('small', {}, w.prize), w.signs.map((sign) => el('small', { class: 'warn' }, sign)))),
+      el('button', { type: 'button', class: 'wide', onclick: () => openFriends(c, { ...w, invited: w.score }, () => apply('overview')) }, "Do'stlarini ko'rish"),
+      el('div', { class: 'pair' },
+        el('button', { type: 'button', class: 'unban', onclick: decide(w, true) }, 'Tasdiqlash'),
+        el('button', { type: 'button', class: 'ban', onclick: decide(w, false) }, 'Chetlatish')))));
 }
 
 function contestHome() {
   const c = data.contest;
   const leaders = el('ol', { class: 'lines' }, el('li', { class: 'muted' }, 'Yuklanmoqda…'));
+  if (c.held.length) askPhotos(c.held.map((w) => w.id));
   if (c.status !== 'scheduled') {
     send('participants', { id: c.id, query: '' }).then((rows) => {
       const top = rows.filter((p) => p.score > 0 && p.subscribed && !p.banned).slice(0, 3);
       leaders.replaceChildren(...(top.length
-        ? top.map((p, i) => el('li', {}, face(p.id),
-          el('span', { class: 'grow' }, `${i + 1}. ${p.name}`, el('small', {}, i < c.winnersCount ? c.prizes[i] || "Sovrinli o'rin" : 'Sovrinsiz')),
+        ? top.map((p, i) => el('li', {}, face(p.id), // sovrin shartga bog'liq, o'ringa emas
+         
+          el('span', { class: 'grow' }, `${i + 1}. ${p.name}`, el('small', {}, p.award ? c.prizes[p.award - 1] || `${p.award}-o'rin sovrini` : 'Sovrinsiz')),
           el('span', { class: 'num' }, String(p.score))))
         : [el('li', { class: 'muted' }, "Hali hech kim do'st taklif qilmadi.")]));
       askPhotos(top.map((p) => p.id));
@@ -84,6 +122,8 @@ function contestHome() {
       el('p', {}, c.status === 'scheduled' ? 'Boshlanadi' : 'Tugaydi', el('strong', {}, showTime(c.status === 'scheduled' ? c.startsAt : c.endsAt)))),
     c.status === 'active' && c.startAnnounced === 2 && el('section', { class: 'card stack' },
       el('p', { class: 'warn' }, "Boshlanish e'loni kanalga yuborilmadi."), resendButton(c.id, 'start')),
+    c.held.length > 0 && heldCard(c),
+    c.status === 'active' && c.startAnnounced === 1 && !c.postLinked && linkPostCard(c),
     el('div', { class: 'stats' }, stat(c.participants, 'ishtirokchi'),
       stat(data.chats.filter((x) => x.required).length, 'kanal'), stat(c.winnersCount, 'sovrin')),
     c.status !== 'scheduled' && el('section', { class: 'card' }, el('h2', {}, 'Oldindagilar'), leaders),
@@ -115,6 +155,7 @@ function buildForm() {
 
   // Son kamayib yana ko'paysa, kiritilgan sovrinlar saqlanib qoladi.
   const prizes = [...(c?.prizes ?? [])];
+  const minimums = [...(c?.minimums ?? [])];
   let count = c?.winnersCount ?? 3;
   const output = el('output', {});
   const prizeBox = el('div', { class: 'prizes' });
@@ -123,7 +164,16 @@ function buildForm() {
   const prizeRow = (i) => el('div', {}, badge(i + 1), el('input', {
     maxlength: 80, 'aria-label': `${i + 1}-o'rin sovrini`, placeholder: `${i + 1}-o'rin sovrini`, value: prizes[i] ?? '',
     oninput: (e) => { prizes[i] = e.target.value; },
+  }), el('input', {
+    class: 'min', type: 'number', min: 0, max: 100000, inputmode: 'numeric', placeholder: '0', value: minimums[i] || '',
+    'aria-label': `${i + 1}-o'rin uchun kamida nechta do'st`, oninput: (e) => { minimums[i] = e.target.value; },
   }));
+  // Ishtirokchilarga shaxsiy xabar: faqat konkurs boshlangan bo'lsa ma'noga ega.
+  let notify = true;
+  const notifySwitch = el('button', {
+    type: 'button', class: 'switch', role: 'switch', 'aria-checked': 'true', 'aria-label': 'Ishtirokchilarga xabar yuborish',
+    onclick: () => { notify = !notify; notifySwitch.setAttribute('aria-checked', String(notify)); },
+  });
   function change(step) {
     count = Math.min(Math.max(count + step, 1), data.maxWinners);
     output.textContent = count;
@@ -143,13 +193,20 @@ function buildForm() {
       endsAt: endsAt.value,
       winnersCount: count,
       prizes: Array.from({ length: count }, (_, i) => prizes[i] ?? ''),
+      minimums: Array.from({ length: count }, (_, i) => Number(minimums[i]) || 0),
+      notify: c?.status === 'active' && notify,
       announceChatId: channel.value,
     });
     draft = null;
     editing = false;
     render();
     scrollTo(0, 0);
-    toast(c ? "O'zgarishlar saqlandi" : 'Konkurs yaratildi');
+    const told = data.notified ? `. ${data.notified} kishiga xabar yuborilyapti` : '';
+    toast(({
+      ok: 'Saqlandi, kanaldagi post ham yangilandi',
+      failed: "Saqlandi, lekin kanaldagi post yangilanmadi. Bot kanalda admin ekanini tekshirib, qayta saqlang",
+      unknown: "Saqlandi. Kanaldagi post yangilanishi uchun uning havolasini kiriting",
+    }[data.post] ?? (c ? "O'zgarishlar saqlandi" : 'Konkurs yaratildi')) + told);
   });
 
   const node = el('form', { class: 'stack', onsubmit: submit },
@@ -161,8 +218,11 @@ function buildForm() {
       el('div', { class: 'step' },
         el('span', {}, el('h2', {}, "G'oliblar soni"), el('span', { class: 'muted' }, `1 dan ${data.maxWinners} gacha`)),
         el('div', {}, minus, output, plus)),
+      el('p', { class: 'muted', style: 'margin-top:12px' }, "Chapda sovrin nomi, o'ngda uni olish uchun kamida nechta do'st kerakligi. Bo'sh qoldirsangiz, shart yo'q."),
       prizeBox),
     channel.node,
+    c?.status === 'active' && el('div', { class: 'racer' }, el('span', { class: 'grow', style: 'padding-left:8px' },
+      el('b', {}, 'Xabar yuborish'), el('small', {}, "Vaqt, sovrin yoki shart o'zgarsa, bot har bir ishtirokchiga yozadi.")), notifySwitch),
     el('button', { type: 'submit', class: 'hot wide' }, c ? "O'zgarishlarni saqlash" : 'Konkursni yaratish'),
     c && el('button', { type: 'button', class: 'wide', onclick: () => { editing = false; draft = null; render(); } }, 'Orqaga'),
     c && el('button', {
@@ -293,7 +353,7 @@ function chatsPane() {
       el('p', { class: 'muted', style: 'margin-top:4px' }, "Botni ochiq kanalingizga admin qiling, kanal shu yerda paydo bo'ladi. Yopiq kanallar ulanmaydi."),
       el('button', {
         type: 'button', class: 'hot wide',
-        onclick: () => openTelegram(`https://t.me/${data.bot}?startchannel&admin=post_messages`),
+        onclick: () => openTelegram(`https://t.me/${data.bot}?startchannel&admin=post_messages+edit_messages`),
       }, icon('plus'), 'Botni admin qilish'),
       el('form', { onsubmit: action(() => apply('addChat', { chat: input.value }, "Kanal qo'shildi")) },
         field("Bot allaqachon admin bo'lsa, kanal nomini yozing", input),

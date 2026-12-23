@@ -40,7 +40,7 @@ export function toast(text) {
   box.textContent = typo(/[.!?…]$/.test(text) ? text : `${text}.`);
   box.classList.add('show-toast');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => box.classList.remove('show-toast'), 3000);
+  toastTimer = setTimeout(() => box.classList.remove('show-toast'), Math.max(3000, text.length * 60));
 }
 
 // Tugmani so'rov tugaguncha o'chirib turadi va xatoni ko'rsatadi.

@@ -70,16 +70,10 @@ function stage({ top, chip, image = 'gift', title, note }) {
 
 // Sovrin nomi bosh sarlavha bo'ladi. Admin yozmagan bo'lsa, konkurs nomi chiqadi.
 const prizeStage = (c, chip) => (c.prizes[0]
-  ? stage({ top: c.title, chip, title: c.prizes[0], note: "1-o'rin sovrini" })
+  ? stage({ top: c.title, chip, title: c.prizes[0], note: `1-o'rin sovrini${c.minimums[0] ? `, kamida ${c.minimums[0]} ta do'st` : ''}` })
   : stage({ chip, title: c.title }));
 
 // ---------- Reyting ----------
-
-// Oxirgi sovrinli o'ringa chiqish uchun yana nechta do'st kerak.
-function toPrize(score, top, prizes) {
-  const holder = top[prizes.length - 1];
-  return holder ? Math.max(1, holder.score - score + 1) : 1;
-}
 
 const racer = ({ kind, left, name, note, score }) => el('li', { class: kind ? `racer ${kind}` : 'racer' },
   left, el('span', { class: 'grow' }, el('b', {}, name), note && el('small', {}, note)),
@@ -87,24 +81,28 @@ const racer = ({ kind, left, name, note, score }) => el('li', { class: kind ? `r
 
 const SHORT = 5;
 
-// top: [{ key, name, score, me }]. me: reytingdan tashqaridagi odam uchun alohida qator.
-function racers(top, prizes, me = null, final = false) {
+// top: [{ key, name, score, me, award, next }]. award - tegadigan sovrin o'rni: har bir o'rinning o'z sharti
+// bo'lgani uchun reytingdagi o'rindan farq qilishi mumkin. me: reytingdan tashqaridagi odam uchun alohida qator.
+// Yakunda (final) top - g'oliblar, ularda award o'rniga place.
+function racers(top, { prizes, minimums }, me = null, final = false) {
   // Sovrinli o'rinda sovrin nomi, qolganlarda sovringacha qolgan masofa turadi.
-  const note = (place, score) => (place <= prizes.length
-    ? prizes[place - 1] || "Sovrinli o'rin"
-    : `Sovringacha ${toPrize(score, top, prizes)} ta do'st`);
+  const note = ({ award, next }, rank) => {
+    if (!award) return next && `Sovringacha ${next.need} ta do'st`;
+    const prize = prizes[award - 1];
+    return award === rank ? prize || "Sovrinli o'rin" : `${award}-o'rin sovrini${prize ? `: ${prize}` : ''}`;
+  };
 
   const rows = top.map((u, i) => ({
     mine: u.me,
-    kind: u.me && !final ? 'me' : i < prizes.length ? 'gold' : null,
+    kind: u.me && !final ? 'me' : final || u.award ? 'gold' : null,
     left: face(u.key, { own: u.me }),
-    name: `${i + 1}. ${u.me ? 'Siz' : u.name}`,
-    note: note(i + 1, u.score),
+    name: `${final ? u.place : i + 1}. ${u.me ? 'Siz' : u.name}`,
+    note: final ? u.prize || "Sovrinli o'rin" : note(u, i + 1),
     score: u.score,
   }));
   // Egasi yo'q sovrinlar ham ko'rinsin.
   for (let i = top.length; !final && i < Math.min(prizes.length, SHORT); i++) {
-    rows.push({ kind: 'free', left: badge(i + 1), name: prizes[i] || `${i + 1}-o'rin`, note: `${i + 1}-o'rin hali bo'sh.` });
+    rows.push({ kind: 'free', left: badge(i + 1), name: prizes[i] || `${i + 1}-o'rin`, note: `${i + 1}-o'rin hali bo'sh.${minimums[i] ? ` Kamida ${minimums[i]} ta do'st.` : ''}` });
   }
   if (me && !top.some((u) => u.me)) {
     rows.push({
@@ -112,7 +110,7 @@ function racers(top, prizes, me = null, final = false) {
       kind: 'me',
       left: face('me', { own: true }),
       name: me.rank ? `${me.rank}. Siz` : 'Siz',
-      note: me.rank ? note(me.rank, me.score) : "1 ta do'st bilan reytingga chiqasiz.",
+      note: me.rank ? note(me, me.rank) : "1 ta do'st bilan reytingga chiqasiz.",
       score: me.score,
     });
   }
@@ -141,11 +139,12 @@ function racers(top, prizes, me = null, final = false) {
 // ---------- Shaxsiy natija ----------
 
 function goal(s) {
-  const { rank, score } = s.me;
+  const { rank, score, award, next } = s.me;
+  if (next && (award || s.contest.minimums.some(Boolean))) return `Yana ${next.need} ta do'st bilan ${next.place}-o'rin sovrini sizniki bo'ladi.`;
   if (!rank) return "1 ta do'st taklif qilsangiz, reytingga chiqasiz.";
   if (rank === 1) {
-    const next = s.top[1];
-    return next ? `Orqangizda ${next.name}, farq ${score - next.score} ta do'st.` : "Hozircha raqib yo'q. Farqni kattalashtiring.";
+    const rival = s.top[1];
+    return rival ? `Orqangizda ${rival.name}, farq ${score - rival.score} ta do'st.` : "Hozircha raqib yo'q. Farqni kattalashtiring.";
   }
   const place = Math.min(rank - 1, 10);
   const need = Math.max(1, s.top[place - 1].score - score + 1);
@@ -163,19 +162,18 @@ async function copyLink(link) {
 }
 
 function standing(s) {
-  const { rank, score, banned } = s.me;
-  const { prizes } = s.contest;
+  const { rank, score, banned, award, next } = s.me;
   if (banned) {
     return el('section', { class: 'card' }, el('h2', {}, 'Siz reytingda emassiz'),
       el('p', { class: 'muted' }, 'Admin sizni reytingdan chetlatgan.'));
   }
-  const winning = rank !== null && rank <= prizes.length;
-  const left = toPrize(score, s.top, prizes);
+  const left = next?.need ?? 1;
+  const status = award ? (award === rank ? 'sovrin sizda' : `${award}-o'rin sovrini sizda`) : `sovringacha ${left} ta do'st`;
   return el('section', { class: 'card' },
     el('div', { class: 'mine-head' },
       el('h2', {}, rank ? `Siz ${rank}-o'rindasiz` : "Hali o'rningiz yo'q"),
-      el('span', { class: 'muted' }, winning ? 'sovrin sizda' : `sovringacha ${left} ta do'st`)),
-    el('div', { class: 'meter', 'aria-hidden': 'true' }, el('i', { style: `width:${winning ? 100 : Math.round((score / (score + left)) * 100)}%` })),
+      el('span', { class: 'muted' }, status)),
+    el('div', { class: 'meter', 'aria-hidden': 'true' }, el('i', { style: `width:${award ? 100 : Math.round((score / (score + left)) * 100)}%` })),
     el('p', { class: 'muted', style: 'margin-top:12px' }, goal(s)),
     s.me.pending > 0 && el('p', { class: 'warn', style: 'margin-top:6px;font-size:15px' },
       `${s.me.pending} ta do'stingiz havolani ochgan, lekin hali hamma kanalga obuna bo'lmagan.`),
@@ -198,10 +196,12 @@ function gate(channels) {
 function info(c) {
   return [
     c.prizes.length > 1 && el('details', {}, el('summary', {}, `Hamma sovrinlar: ${c.prizes.length} ta`),
-      el('ol', { class: 'lines' }, c.prizes.map((p, i) => el('li', {}, badge(i + 1), el('span', { class: 'grow' }, p || `${i + 1}-o'rin`))))),
+      el('ol', { class: 'lines' }, c.prizes.map((p, i) => el('li', {}, badge(i + 1), el('span', { class: 'grow' }, p || `${i + 1}-o'rin`,
+        c.minimums[i] > 0 && el('small', {}, `Kamida ${c.minimums[i]} ta do'st`)))))),
     c.description && el('details', {}, el('summary', {}, 'Konkurs haqida'), el('div', { class: 'prose' }, linkify(c.description))),
     el('details', {}, el('summary', {}, 'Ball qanday hisoblanadi?'),
       el('div', { class: 'prose' },
+        c.minimums.some(Boolean) && el('p', {}, "Sovrin olish uchun o'sha o'rin shartini ham bajarish kerak. 1-o'rindagi odam o'z shartini bajarmasa, bajargan keyingi sovrinini oladi."),
         el('p', {}, "Do'stingiz havolangiz orqali kirib, hamma kanalga obuna bo'lganda 1 ball yoziladi. Allaqachon qatnashayotgan odam hisoblanmaydi."),
         el('p', {}, 'U kanaldan chiqib ketsa, ball olib tashlanadi. Qaytsa, tiklanadi.'),
         el('p', {}, "Ball teng bo'lsa, shu natijaga oldin yetgan yuqori turadi."))),
@@ -266,7 +266,7 @@ function finished(c, ad) {
       title: !winners.length ? "G'olib aniqlanmadi" : winners.length === 1 ? "G'olib aniqlandi!" : "G'oliblar aniqlandi!",
       note: `Yakunlandi: ${showTime(c.endsAt)}`,
     }),
-    page(false, racers(winners, c.prizes, null, true), ad,
+    page(false, racers(winners, c, null, true), ad,
       el('p', { class: 'muted', style: 'text-align:center' }, "Keyingi konkurs boshlanganda kanalda e'lon qilamiz."), info(c)),
   ];
 }
@@ -288,11 +288,11 @@ function screen(s) {
   const people = el('p', { class: 'muted', style: 'text-align:center' }, `${s.participants} kishi qatnashyapti`);
   if (!s.subscribed) {
     return [prizeStage(c, chipClock(c.endsAt)),
-      page(true, gate(s.channels), ad, racers(s.top, c.prizes), info(c), people),
+      page(true, gate(s.channels), ad, racers(s.top, c), info(c), people),
       bar(el('button', { type: 'button', class: 'hot', onclick: check }, icon('check'), 'Obunani tekshirish'))];
   }
   return [prizeStage(c, chipClock(c.endsAt)),
-    page(true, standing(s), ad, racers(s.top, c.prizes, s.me.banned ? null : s.me), info(c), people),
+    page(true, standing(s), ad, racers(s.top, c, s.me.banned ? null : s.me), info(c), people),
     bar(el('button', { type: 'button', class: 'hot', onclick: action(() => share(s)) }, icon('send'), "Do'st taklif qilish"),
       el('button', { type: 'button', class: 'square', 'aria-label': 'Havolani nusxalash', onclick: () => copyLink(s.link) }, icon('copy')))];
 }

@@ -3,16 +3,20 @@ import { EndpointError } from 'sdk';
 import { isAdmin, MAX_WINNERS } from '../lib/config.js';
 import { now, parseLocalTime } from '../lib/util.js';
 import {
-  countParticipants, createContest, deleteChat, getChat, getContest, getOpenContest, listChats,
-  listFinished, listFriends, moveContest, searchParticipants, setBanned, setChatRequired, updateContest, wipe,
+  countParticipants, createContest, deleteChat, getChat, getContest, getOpenContest, getTop, listChats,
+  listFinished, listFriends, moveContest, nextToRecheck, searchParticipants, setBanned, setChatRequired, updateContest, wipe,
 } from '../lib/store.js';
 import { getChatPhoto, getPhoto } from '../lib/photo.js';
 import { getBot, syncChat } from '../lib/telegram.js';
-import { resendAnnouncement, sendPreview } from '../lib/announce.js';
+import {
+  getStartPost, linkStartPost, pinStartPost, refreshStartPost, resendAnnouncement, sendPreview, unpinStartPost,
+} from '../lib/announce.js';
+import { notifyChanges } from '../lib/notice.js';
+import { awards } from '../lib/prizes.js';
 import { getSavedAd, parseUrl, saveAd, sendAdPreview } from '../lib/ads.js';
 import { adStats, channelStats, wipeStats } from '../lib/stats.js';
-import { warningSigns } from '../lib/suspects.js';
-import { advanceQuietly, wake } from '../lib/lifecycle.js';
+import { heldWinners, warningSigns } from '../lib/suspects.js';
+import { advanceQuietly, decideWinner, wake } from '../lib/lifecycle.js';
 
 const fail = (text) => { throw new EndpointError(text); };
 
@@ -39,12 +43,17 @@ async function readContestInput(input, current) {
   }
   const given = Array.isArray(input.prizes) ? input.prizes : [];
   const prizes = Array.from({ length: winnersCount }, (_, i) => cleanText(given[i], 80, 'Sovrin'));
+  const minimums = prizes.map((_, i) => Number(input.minimums?.[i] || 0));
+  minimums.forEach((n, i) => {
+    if (!Number.isInteger(n) || n < 0 || n > 100000) fail(`${i + 1}-o'rin uchun do'stlar soni noto'g'ri.`);
+    if (i > 0 && n > minimums[i - 1]) fail(`${i + 1}-o'rin sharti ${i}-o'rin shartidan katta bo'lmasin.`);
+  });
 
   const chat = await getChat(Number(input.announceChatId));
   if (!chat?.username) fail("E'lon kanalini tanlang.");
   if (!chat.can_post) fail(`Bot “${chat.title}” kanaliga yoza olmaydi. Unga post yozish huquqini bering.`);
 
-  return { title, description, startsAt, endsAt, winnersCount, prizes, announceChatId: chat.chat_id };
+  return { title, description, startsAt, endsAt, winnersCount, prizes, minimums, announceChatId: chat.chat_id };
 }
 
 const ONLY_PUBLIC = "Faqat ochiq (@username bor) kanalni ulash mumkin.";
@@ -65,6 +74,9 @@ async function requireContest(id, statuses) {
 async function overview() {
   await advanceQuietly();
   const contest = await getOpenContest();
+  // Tekshiruv tugamaguncha ro'yxat o'zgarishi mumkin, shuning uchun savol ham chiqmaydi.
+  const post = contest?.start_announced === 1 ? await getStartPost(contest) : null;
+  const held = contest?.status === 'finishing' && !(await nextToRecheck(contest, 1)).length ? await heldWinners(contest) : [];
   const finished = await listFinished();
   const channels = await channelStats([contest?.id, ...finished.map((c) => c.id)].filter(Boolean));
   return {
@@ -77,8 +89,9 @@ async function overview() {
     contest: contest && {
       id: contest.id, title: contest.title, description: contest.description,
       startsAt: contest.starts_at, endsAt: contest.ends_at, status: contest.status,
-      winnersCount: contest.winners_count, prizes: contest.prizes,
+      winnersCount: contest.winners_count, prizes: contest.prizes, minimums: contest.minimums,
       announceChatId: contest.announce_chat_id, startAnnounced: contest.start_announced,
+      postLinked: Boolean(post), postPinned: post?.pinned === true, held,
       participants: await countParticipants(contest.id), channels: channels.get(contest.id),
     },
     history: finished.map((c) => ({
@@ -93,22 +106,66 @@ async function overview() {
 const actions = {
   overview,
 
+  // post: kanaldagi boshlanish posti yangilandimi ('ok' | 'unknown' | 'failed'), post hali chiqmagan bo'lsa null.
+  // notified: shaxsiy xabar nechta odamga ketyapti, muhim narsa o'zgarmagan yoki admin o'chirgan bo'lsa null.
   async saveContest(input) {
+    let post = null;
+    let notified = null;
     if (input.id) {
       const current = await requireContest(input.id, ['scheduled', 'active']);
       if (!await updateContest(current.id, await readContestInput(input, current))) {
         fail('Konkurs holati o\'zgardi, sahifani yangilang.');
       }
+      const saved = await getContest(current.id);
+      if (saved.status === 'active') {
+        if (saved.start_announced === 1) post = await refreshStartPost(saved);
+        if (input.notify === true) {
+          try {
+            notified = await notifyChanges(current, saved);
+          } catch (e) {
+            console.error('notifyChanges', e); // konkurs saqlangan, xabar xatosi uni buzmasin
+          }
+        }
+      }
     } else if (!await createContest(await readContestInput(input))) {
       fail('Avval ochiq konkursni yakunlang.');
     }
     await wake();
+    return { ...await overview(), post, notified };
+  },
+
+  // Eski versiyada chiqqan postni bir marta havolasi bilan ulash: keyin u ham o'zi yangilanadi.
+  async linkPost(input, userId) {
+    const c = await requireContest(input.id, ['active']);
+    const m = /^(?:https?:\/\/)?t\.me\/(?:s\/)?([A-Za-z]\w{3,31})\/(\d+)\/?(?:\?.*)?$/.exec(cleanText(input.url, 200, 'Havola'));
+    if (!m) fail("Havola noto'g'ri. Masalan: https://t.me/kanal/123");
+    const chat = (await listChats()).find((x) => x.username.toLowerCase() === m[1].toLowerCase());
+    if (!chat) fail('Bu kanal botga ulanmagan.');
+    let linked;
+    try {
+      linked = await linkStartPost(c, chat.chat_id, Number(m[2]), userId);
+    } catch (e) {
+      fail(`Postni yangilab bo'lmadi: ${e.description ?? e.message}`);
+    }
+    if (!linked) fail('Bu shu konkursning boshlanish posti emas.');
+    return overview();
+  },
+
+  async pinPost(input) {
+    const c = await requireContest(input.id, ['active']);
+    if (!await pinStartPost(c)) fail('Qadab bo\'lmadi. Kanal sozlamalarida botga “Xabarlarni tahrirlash” huquqini bering.');
+    return overview();
+  },
+
+  async decide(input) {
+    const c = await requireContest(input.id, ['finishing']);
+    if (!await decideWinner(c.id, Number(input.userId), input.approve === true)) fail('Ishtirokchi topilmadi.');
     return overview();
   },
 
   async cancelContest(input) {
     const c = await requireContest(input.id, ['scheduled', 'active']);
-    await moveContest(c.id, c.status, 'cancelled');
+    if (await moveContest(c.id, c.status, 'cancelled')) await unpinStartPost(c);
     return overview();
   },
 
@@ -171,10 +228,11 @@ const actions = {
     const c = await requireContest(input.id, ['active', 'finishing', 'finished']);
     const rows = await searchParticipants(c.id, cleanText(input.query, 64, 'Qidiruv'));
     const signs = await warningSigns(c.id, rows.map((p) => p.user_id));
+    const prizeOf = awards(await getTop(c.id, c.winners_count), c);
     return rows.map((p) => ({
       id: p.user_id, name: p.first_name, username: p.username, score: p.score,
       invited: p.invited, inviter: p.inviter, subscribed: p.verified === 1, banned: p.banned === 1,
-      signs: signs.get(p.user_id) ?? [],
+      signs: signs.get(p.user_id) ?? [], award: prizeOf.get(p.user_id) ?? null,
     }));
   },
 

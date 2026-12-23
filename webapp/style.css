@@ -285,3 +285,14 @@ input, textarea { -webkit-user-select: text; user-select: text; -webkit-touch-ca
 /* Ishtirokchi nomi: bossa do'stlari ochiladi */
 button.who { display: block; min-height: 44px; padding: 0; border-radius: 10px; background: none; box-shadow: none; font-weight: 400; text-align: left; }
 button.who:disabled { opacity: 1; }
+
+/* Tekshirilayotgan g'olib */
+.held { display: grid; gap: 10px; }
+.held + .held { margin-top: 16px; padding-top: 16px; border-top: 1px solid rgb(255 255 255 / 12%); }
+.held .pair { margin: 0; }
+.held .pair button { width: 100%; min-height: 48px; }
+
+/* Sovrin yonidagi eng kam do'st soni */
+.prizes input { min-width: 0; }
+.prizes input.min { flex: 0 0 76px; padding-inline: 8px; text-align: center; appearance: textfield; -moz-appearance: textfield; }
+.prizes input.min::-webkit-inner-spin-button { display: none; }

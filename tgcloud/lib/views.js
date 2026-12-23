@@ -3,6 +3,7 @@ import { MINI_APP_URL } from './config.js';
 import { esc, formatTime, typo } from './util.js';
 import { advanceQuietly } from './lifecycle.js';
 import { place, prizeLines } from './announce.js';
+import { awards, toPrize } from './prizes.js';
 import { refLink, refreshParticipant } from './telegram.js';
 import { countPending, getActiveContest, getLastFinished, getOpenContest, getRank, getTop, getUser, joinContest } from './store.js';
 
@@ -24,7 +25,7 @@ async function noContestView() {
   if (open?.status === 'scheduled') {
     return message([
       `🎁 <b>${esc(open.title)}</b>\nTez orada boshlanadi.`,
-      `<b>Sovrinlar</b>\n${prizeLines(open.prizes)}`,
+      `<b>Sovrinlar</b>\n${prizeLines(open.prizes, open.minimums)}`,
       `Boshlanishi: <b>${formatTime(open.starts_at)}</b>`,
       'Boshlanganda /start buyrug\'ini qayta yuboring.',
     ].join('\n\n'));
@@ -66,7 +67,7 @@ export async function homeView(userId, refId = null) {
     const text = missing.length
       ? [
         `🎁 <b>${esc(contest.title)}</b>`,
-        `<b>Sovrinlar</b>\n${prizeLines(contest.prizes)}`,
+        `<b>Sovrinlar</b>\n${prizeLines(contest.prizes, contest.minimums)}`,
         "<b>Qatnashish uchun</b>\n1. Quyidagi kanallarga obuna bo'ling.\n2. “<b>Tekshirish</b>” tugmasini bosing.",
       ].join('\n\n')
       : "<b>Obunani hozir tekshirib bo'lmadi</b>\n\nBir daqiqadan keyin qayta urinib ko'ring.";
@@ -76,11 +77,15 @@ export async function homeView(userId, refId = null) {
   const [link, rank] = [await refLink(userId), await getRank(participant)];
   const share = `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(`${contest.title}${contest.prizes[0] ? `, sovrin: ${contest.prizes[0]}` : ''}`)}`;
   const waiting = await countPending(contest.id, userId);
+  const top = await getTop(contest.id, contest.winners_count);
+  const prize = awards(top, contest).get(userId);
+  const need = !prize && !participant.banned && toPrize(top, contest, userId, participant.score)?.need;
   const text = [
     refNote,
     `🎁 <b>${esc(contest.title)}</b>`,
-    `<b>Sovrinlar</b>\n${prizeLines(contest.prizes)}`,
+    `<b>Sovrinlar</b>\n${prizeLines(contest.prizes, contest.minimums)}`,
     `<b>Natijangiz</b>\nTaklif qilgan do'stlaringiz: <b>${participant.score}</b>\nO'rningiz: <b>${rank ?? "hali yo'q"}</b>`
+      + (prize ? `\nHozir <b>${prize}-o'rin</b> sovrini sizda.` : need ? `\nSovringacha yana <b>${need}</b> ta do'st kerak.` : '')
       + (waiting ? `\nObunani tugatmagan do'stlar: ${waiting}` : ''),
     `<b>Taklif havolangiz</b>\n<code>${esc(link)}</code>`,
     `Tugaydi: <b>${formatTime(contest.ends_at)}</b>`,

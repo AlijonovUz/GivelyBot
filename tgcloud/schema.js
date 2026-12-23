@@ -29,6 +29,7 @@ export const contests = table('contests', {
   endsAt: integer('ends_at').notNull(),
   winnersCount: integer('winners_count').notNull(),
   prizes: text('prizes').notNull(), // JSON: ["1-o'rin mukofoti", ...]
+  minimums: text('minimums'), // JSON: har bir o'rin uchun eng kam do'st soni, 0 = shart yo'q
   winners: text('winners'), // JSON, yakunda yoziladi
   announceChatId: integer('announce_chat_id').notNull(),
   // scheduled | active | finishing | finished | cancelled

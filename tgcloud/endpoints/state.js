@@ -6,6 +6,7 @@ import {
   countParticipants, countPending, getActiveContest, getLastFinished, getOpenContest,
   getRank, getTop, joinContest, requiredChats, saveUser,
 } from '../lib/store.js';
+import { awards, toPrize } from '../lib/prizes.js';
 import { getAd } from '../lib/ads.js';
 import { advanceQuietly } from '../lib/lifecycle.js';
 import { refLink, refreshParticipant } from '../lib/telegram.js';
@@ -19,6 +20,7 @@ const contestView = (c) => c && {
   endsAt: c.ends_at,
   status: c.status,
   prizes: c.prizes,
+  minimums: c.minimums,
   winners: c.winners?.map((w) => ({ key: w.key, place: w.place, name: w.name, score: w.score, prize: w.prize })) ?? null,
 };
 
@@ -53,7 +55,13 @@ export default async function (input, ctx) {
     missing = await requiredChats(me.joined_at);
   }
 
-  const top = await getTop(contest.id);
+  const top = await getTop(contest.id, Math.max(10, contest.winners_count));
+  const prizeOf = awards(top, contest);
+  // award: hozir tegadigan sovrin o'rni, next: undan yaxshisi (yoki birinchisi) uchun yana nechta do'st kerak.
+  const chance = (userId, score) => {
+    const award = prizeOf.get(userId) ?? null;
+    return { award, next: award === 1 ? null : toPrize(top, contest, userId, score, award ? award - 1 : undefined) };
+  };
   return {
     ...base,
     contest: contestView(contest),
@@ -62,7 +70,9 @@ export default async function (input, ctx) {
     unknown,
     channels: me.verified ? [] : missing.map((c) => ({ key: c.chat_id, title: c.title, url: c.url })),
     link: me.verified ? await refLink(user.id) : null,
-    me: { score: me.score, rank: await getRank(me), pending: await countPending(contest.id, user.id), banned: me.banned === 1 },
-    top: top.map((u) => ({ key: u.key, name: u.first_name, score: u.score, me: u.user_id === user.id })),
+    me: { score: me.score, rank: await getRank(me), pending: await countPending(contest.id, user.id), banned: me.banned === 1, ...chance(user.id, me.score) },
+    top: top.slice(0, 10).map((u) => ({
+      key: u.key, name: u.first_name, score: u.score, me: u.user_id === user.id, ...chance(u.user_id, u.score),
+    })),
   };
 }

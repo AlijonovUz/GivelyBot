@@ -12,6 +12,11 @@ Referral konkurs boti. Kim ko'p do'st taklif qilsa, o'sha g'olib. Bot ko'p marta
 - Ball teng bo'lsa, shu natijaga oldin yetgan yuqori turadi.
 - Konkurs davom etayotganda majburiy kanal qo'shib bo'lmaydi, olib tashlasa bo'ladi.
 - Shubhali o'sish faqat belgi: bot o'zi hech kimni chetlatmaydi.
+- Sovrinli o'rinda belgisi bor odam bo'lsa, konkurs `finishing` holatida qoladi: natija admin qaroridan keyin chiqadi.
+- Har bir o'ringa eng kam do'st soni qo'yiladi (`minimums`). Shartni bajarmagan odam bajargan eng yuqori sovrinini oladi, qolgan sovrin egasiz qoladi (`lib/prizes.js`).
+- Vaqt, sovrin yoki shart o'zgarsa, ishtirokchilarga shaxsiy xabar 25 tadan boradi (`lib/notice.js`).
+- Boshlanish posti kanalga qadaladi, konkurs tugasa olinadi.
+- Konkurs tahrirlansa, kanaldagi boshlanish posti ham tahrirlanadi. Post raqami `kv`da, jadvalda emas.
 - Kanal statistikasi konkursga kirganda kanalda bo'lmagan, keyin obuna bo'lganlarni sanaydi.
 - Statistikadagi xato konkursni to'xtatmaydi (`quiet`).
 - Bir vaqtda bitta konkurs (rejalashtirilgan, faol yoki yakunlanayotgan).

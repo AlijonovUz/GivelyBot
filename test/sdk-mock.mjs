@@ -40,7 +40,7 @@ export const db = {
 export class BotApiError extends Error {
   constructor(code, description, parameters) { super(description); Object.assign(this, { code, description, parameters }); }
 }
-export const tg = { members: new Map(), sent: [], fail: null, chats: new Map(), photos: new Map() };
+export const tg = { pins: [], members: new Map(), sent: [], fail: null, chats: new Map(), photos: new Map() };
 export const setMember = (chatId, userId, status) => tg.members.set(`${chatId}:${userId}`, status);
 const methods = {
   savePreparedInlineMessage: ({ user_id, result }) => {
@@ -49,6 +49,14 @@ const methods = {
     tg.sent.push({ method: 'savePreparedInlineMessage', user_id, result });
     return { id: 'p1', expiration_date: 0 };
   },
+  forwardMessage: ({ chat_id, from_chat_id, message_id }) => {
+    const m = tg.sent.find((x) => x.chat_id === from_chat_id && x.message_id === message_id);
+    if (!m) throw new BotApiError(400, 'Bad Request: message to forward not found');
+    return { message_id: 9000, chat: { id: chat_id }, text: m.text.replace(/<[^>]*>/g, ''), forward_origin: { type: 'channel', date: m.date } };
+  },
+  deleteMessage: () => true,
+  pinChatMessage: (p) => { tg.pins.push(p.message_id); return true; },
+  unpinChatMessage: (p) => { tg.pins.splice(tg.pins.indexOf(p.message_id), 1); return true; },
   getMe: () => ({ id: 999, username: 'konkurs_test_bot' }),
   getChat: ({ chat_id }) => {
     const c = [...tg.chats.values()].find((x) => x.id === chat_id || `@${x.username}` === chat_id);
@@ -87,8 +95,9 @@ export const api = new Proxy({}, {
     if (methods[method]) return methods[method](params);
     if (params.parse_mode === 'HTML') checkHtml(params.text);
     else if (/<\/?\w+>/.test(params.text ?? '')) throw new BotApiError(400, `parse_mode yo'q: ${params.text}`);
-    tg.sent.push({ method, ...params });
-    return { message_id: tg.sent.length };
+    const message_id = params.message_id ?? tg.sent.length + 1;
+    tg.sent.push({ method, ...params, message_id, date: Math.floor(Date.now() / 1000) });
+    return { message_id };
   },
 });
 
