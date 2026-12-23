@@ -13,7 +13,6 @@ let showAll = false; // TOP 10 to'liq ochilganmi
 let last = null; // oxirgi holat
 
 const serverNow = () => Math.floor(Date.now() / 1000) + clockSkew;
-const pad = (n) => String(n).padStart(2, '0');
 
 // ---------- Vaqt ----------
 
@@ -28,12 +27,19 @@ function bigClock(target) {
   return el('div', { class: 'count' }, cell('d', 'kun'), cell('h', 'soat'), cell('m', 'daqiqa'), cell('s', 'soniya'));
 }
 
+// Ikkita eng katta birlik yetadi: "2 kun 10 soat", "3 soat 5 daqiqa", "12 daqiqa", "40 soniya".
+const timeLeft = ({ d, h, m, s }) => {
+  const parts = [[d, 'kun'], [h, 'soat'], [m, 'daqiqa']].filter(([n]) => n > 0);
+  const shown = d ? parts.filter(([, name]) => name !== 'daqiqa') : parts;
+  return shown.length ? shown.map(([n, name]) => `${n} ${name}`).join(' ') : `${s} soniya`;
+};
+
 function drawClock() {
   if (clockTarget === null) return;
   const left = Math.max(0, clockTarget - serverNow());
   const t = { d: Math.floor(left / 86400), h: Math.floor(left / 3600) % 24, m: Math.floor(left / 60) % 60, s: left % 60 };
   const chip = document.getElementById('clock');
-  if (chip) chip.textContent = t.d ? `${t.d} kun ${pad(t.h)}:${pad(t.m)}` : `${pad(t.h)}:${pad(t.m)}:${pad(t.s)}`;
+  if (chip) chip.textContent = `${timeLeft(t)} qoldi`;
   for (const id of Object.keys(t)) {
     const node = document.getElementById(`c-${id}`);
     if (node) node.textContent = t[id];
