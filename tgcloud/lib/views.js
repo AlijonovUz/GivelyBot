@@ -80,12 +80,14 @@ export async function homeView(userId, refId = null) {
   const top = await getTop(contest.id, contest.winners_count);
   const prize = awards(top, contest).get(userId);
   const need = !prize && !participant.banned && toPrize(top, contest, userId, participant.score);
+  // Shart bor konkursda o'rin faqat shartini bajargan odamga beriladi, ilovadagi kabi.
+  const rules = contest.minimums.some(Boolean);
   const text = [
     refNote,
     `🎁 <b>${esc(contest.title)}</b>`,
     `<b>Sovrinlar</b>\n${prizeLines(contest.prizes, contest.minimums)}`,
-    `<b>Natijangiz</b>\nTaklif qilgan do'stlaringiz: <b>${participant.score}</b>\nO'rningiz: <b>${rank ?? "hali yo'q"}</b>`
-      + (prize ? `\nHozir <b>${prize}-o'rin</b> sovrini sizda.` : need ? `\n<b>${need.place}-o'rin</b> sovrinigacha yana <b>${need.need}</b> ta do'st kerak.` : '')
+    `<b>Natijangiz</b>\nTaklif qilgan do'stlaringiz: <b>${participant.score}</b>\nO'rningiz: <b>${(rules ? prize : rank) ?? "hali yo'q"}</b>`
+      + (prize ? '\nHozir sovrin sizda.' : need ? `\n<b>${need.place}-o'ringacha</b> yana <b>${need.need}</b> ta do'st kerak.` : '')
       + (waiting ? `\nObunani tugatmagan do'stlar: ${waiting}` : ''),
     `<b>Taklif havolangiz</b>\n<code>${esc(link)}</code>`,
     `Tugaydi: <b>${formatTime(contest.ends_at)}</b>`,
@@ -104,16 +106,22 @@ export async function topView(userId) {
   const contest = await getActiveContest();
   if (!contest) return noContestView();
   const joined = await joinContest(contest.id, userId, null);
-  const [top, rank] = [await getTop(contest.id), await getRank(joined)];
-  const list = top.map((u, i) => {
+  const [top, rank] = [await getTop(contest.id, Math.max(10, contest.winners_count)), await getRank(joined)];
+  const rules = contest.minimums.some(Boolean);
+  const prizeOf = awards(top, contest);
+  const line = (u, i) => {
     const name = u.user_id === userId ? `${esc(u.first_name)} (siz)` : esc(u.first_name);
-    return `${place(i + 1)} ${name}: <b>${u.score}</b>`;
-  }).join('\n');
+    if (!rules) return `${place(i + 1)} ${name}: <b>${u.score}</b>`;
+    if (prizeOf.has(u.user_id)) return `${place(prizeOf.get(u.user_id))} ${name}: <b>${u.score}</b>`;
+    const next = toPrize(top, contest, u.user_id, u.score);
+    return `${name}${next ? `: ${next.place}-o'ringacha ${next.need} ta do'st` : ''}`;
+  };
+  const list = top.slice(0, 10).map(line).join('\n');
   return message(
     [
       `<b>TOP 10</b>\n${esc(contest.title)}`,
       list || "Hali hech kim do'st taklif qilmadi. Birinchi bo'ling!",
-      `O'rningiz: <b>${rank ?? "hali yo'q"}</b>\nTaklif qilgan do'stlaringiz: <b>${joined.score}</b>`,
+      `O'rningiz: <b>${(rules ? prizeOf.get(userId) : rank) ?? "hali yo'q"}</b>\nTaklif qilgan do'stlaringiz: <b>${joined.score}</b>`,
     ].join('\n\n'),
     [[{ text: 'Yangilash', callback_data: 'top' }, { text: 'Orqaga', callback_data: 'home' }]],
   );

@@ -81,30 +81,24 @@ const racer = ({ kind, left, name, note, score }) => el('li', { class: kind ? `r
 
 const SHORT = 5;
 
-// top: [{ key, name, score, me, award, next }]. award - tegadigan sovrin o'rni: har bir o'rinning o'z sharti
-// bo'lgani uchun reytingdagi o'rindan farq qilishi mumkin. me: reytingdan tashqaridagi odam uchun alohida qator.
+// Shartsiz konkurs va yakun ro'yxati. top: [{ key, name, score, me, award, next }], award - tegadigan sovrin o'rni. me: reytingdan tashqaridagi odam uchun alohida qator.
 // Yakunda (final) top - g'oliblar, ularda award o'rniga place.
-function racers(top, { prizes, minimums }, me = null, final = false) {
+function racers(top, { prizes }, me = null, final = false) {
   // Sovrinli o'rinda sovrin nomi, qolganlarda sovringacha qolgan masofa turadi.
-  const note = ({ award, next }, rank) => {
-    if (!award) return next && `${next.place}-o'rin sovrinigacha ${next.need} ta do'st`;
-    const prize = prizes[award - 1];
-    return award === rank ? prize || "Sovrinli o'rin" : `${award}-o'rin sovrini${prize ? `: ${prize}` : ''}`;
-  };
+  const note = ({ award, next }) => (award
+    ? prizes[award - 1] || "Sovrinli o'rin" : next && `${next.place}-o'ringacha ${next.need} ta do'st`);
 
   const rows = top.map((u, i) => ({
     mine: u.me,
     kind: u.me && !final ? 'me' : final || u.award ? 'gold' : null,
     left: face(u.key, { own: u.me }),
     name: `${final ? u.place : i + 1}. ${u.me ? 'Siz' : u.name}`,
-    note: final ? u.prize || "Sovrinli o'rin" : note(u, i + 1),
+    note: final ? u.prize || "Sovrinli o'rin" : note(u),
     score: u.score,
   }));
-  // Egasi yo'q sovrinlar ham ko'rinsin: shart tufayli 1-o'rin sovrini ham bo'sh turishi mumkin.
-  const taken = new Set(top.map((u) => u.award));
-  for (let i = 0; !final && top.length < SHORT && i < Math.min(prizes.length, SHORT); i++) {
-    if (taken.has(i + 1)) continue;
-    rows.push({ kind: 'free', left: badge(i + 1), name: prizes[i] || `${i + 1}-o'rin`, note: `Hali egasi yo'q.${minimums[i] ? ` Kamida ${minimums[i]} ta do'st kerak.` : ''}` });
+  // Egasi yo'q sovrinlar ham ko'rinsin.
+  for (let i = top.length; !final && i < Math.min(prizes.length, SHORT); i++) {
+    rows.push({ kind: 'free', left: badge(i + 1), name: prizes[i] || `${i + 1}-o'rin`, note: "Hali egasi yo'q." });
   }
   if (me && !top.some((u) => u.me)) {
     rows.push({
@@ -112,7 +106,7 @@ function racers(top, { prizes, minimums }, me = null, final = false) {
       kind: 'me',
       left: face('me', { own: true }),
       name: me.rank ? `${me.rank}. Siz` : 'Siz',
-      note: me.rank ? note(me, me.rank) : "1 ta do'st bilan reytingga chiqasiz.",
+      note: me.rank ? note(me) : "1 ta do'st bilan reytingga chiqasiz.",
       score: me.score,
     });
   }
@@ -139,11 +133,54 @@ function racers(top, { prizes, minimums }, me = null, final = false) {
   ];
 }
 
+// O'rinlarda shart bor konkurs: o'rin raqami faqat shartini bajargan odamga beriladi.
+// Yuqorida sovrinli o'rinlar (egasi bilan yoki bo'sh), pastda qolganlar raqamsiz.
+const hasRules = (c) => c.minimums.some(Boolean);
+
+function board(top, { prizes, minimums }, me = null) {
+  const holders = new Map(top.filter((u) => u.award).map((u) => [u.award, u]));
+  const slots = prizes.map((prize, i) => {
+    const u = holders.get(i + 1);
+    if (u) {
+      return racer({
+        kind: u.me ? 'me' : 'gold', left: face(u.key, { own: u.me }), name: `${i + 1}. ${u.me ? 'Siz' : u.name}`,
+        note: prize || "Sovrinli o'rin", score: u.score,
+      });
+    }
+    return i < SHORT && racer({
+      kind: 'free', left: badge(i + 1), name: prize || `${i + 1}-o'rin`,
+      note: `Hali egasi yo'q.${minimums[i] ? ` Kamida ${minimums[i]} ta do'st kerak.` : ''}`,
+    });
+  });
+  const away = (u) => (u.award ? `${u.award}-o'rin sizda` : u.next && `${u.next.place}-o'ringacha ${u.next.need} ta do'st`);
+  const rest = top.filter((u) => !u.award).map((u) => ({
+    mine: u.me, kind: u.me && 'me', left: face(u.key, { own: u.me }), name: u.me ? 'Siz' : u.name, note: away(u),
+    score: u.me ? u.score : undefined,
+  }));
+  if (me && !top.some((u) => u.me)) {
+    rest.push({ mine: true, kind: 'me', left: face('me', { own: true }), name: 'Siz', note: away(me), score: me.score });
+  }
+  const long = rest.length > SHORT;
+  const mine = rest.findIndex((r) => r.mine);
+  const visible = !long || showAll ? rest : mine >= SHORT ? [...rest.slice(0, SHORT - 1), rest[mine]] : rest.slice(0, SHORT);
+  return [
+    el('div', { class: 'racers-head' }, el('h2', {}, "Sovrinli o'rinlar")),
+    el('ol', { class: 'racers' }, slots),
+    rest.length > 0 && el('div', { class: 'racers-head' }, el('h2', {}, "O'ringa yaqinlar")),
+    rest.length > 0 && el('ol', { class: 'racers' }, visible.map(racer)),
+    long && el('button', {
+      type: 'button', class: 'plain', 'aria-expanded': String(showAll), onclick: () => { showAll = !showAll; render(last); },
+    }, showAll ? "Qisqa ko'rinish" : "Hammasini ko'rish"),
+  ];
+}
+
+const standings = (top, c, me) => (hasRules(c) ? board(top, c, me) : racers(top, c, me));
+
 // ---------- Shaxsiy natija ----------
 
 function goal(s) {
   const { rank, score, award, next } = s.me;
-  if (next && (award || s.contest.minimums.some(Boolean))) return `Yana ${next.need} ta do'st bilan ${next.place}-o'rin sovrini sizniki bo'ladi.`;
+  if (next && hasRules(s.contest)) return `Yana ${next.need} ta do'st bilan ${next.place}-o'ringa chiqasiz.`;
   if (!rank) return "1 ta do'st taklif qilsangiz, reytingga chiqasiz.";
   if (rank === 1) {
     const rival = s.top[1];
@@ -171,10 +208,11 @@ function standing(s) {
       el('p', { class: 'muted' }, 'Admin sizni reytingdan chetlatgan.'));
   }
   const left = next?.need ?? 1;
-  const status = award ? (award === rank ? 'sovrin sizda' : `${award}-o'rin sovrini sizda`) : `${next?.place ?? 1}-o'rin sovrinigacha ${left} ta do'st`;
+  const status = award ? 'sovrin sizda' : `${next?.place ?? 1}-o'ringacha ${left} ta do'st`;
+  const place = hasRules(s.contest) ? award : rank;
   return el('section', { class: 'card' },
     el('div', { class: 'mine-head' },
-      el('h2', {}, rank ? `Siz ${rank}-o'rindasiz` : "Hali o'rningiz yo'q"),
+      el('h2', {}, place ? `Siz ${place}-o'rindasiz` : "Hali o'rningiz yo'q"),
       el('span', { class: 'muted' }, status)),
     el('div', { class: 'meter', 'aria-hidden': 'true' }, el('i', { style: `width:${award ? 100 : Math.round((score / (score + left)) * 100)}%` })),
     el('p', { class: 'muted', style: 'margin-top:12px' }, goal(s)),
@@ -204,7 +242,7 @@ function info(c) {
     c.description && el('details', {}, el('summary', {}, 'Konkurs haqida'), el('div', { class: 'prose' }, linkify(c.description))),
     el('details', {}, el('summary', {}, 'Ball qanday hisoblanadi?'),
       el('div', { class: 'prose' },
-        c.minimums.some(Boolean) && el('p', {}, "Sovrin olish uchun o'sha o'rin shartini ham bajarish kerak. 1-o'rindagi odam o'z shartini bajarmasa, bajargan keyingi sovrinini oladi."),
+        c.minimums.some(Boolean) && el('p', {}, "Har bir o'rinning o'z sharti bor. Eng ko'p taklif qilgan odam 1-o'rin shartini bajarmasa, sharti to'g'ri kelgan keyingi o'rinni oladi."),
         el('p', {}, "Do'stingiz havolangiz orqali kirib, hamma kanalga obuna bo'lganda 1 ball yoziladi. Allaqachon qatnashayotgan odam hisoblanmaydi."),
         el('p', {}, 'U kanaldan chiqib ketsa, ball olib tashlanadi. Qaytsa, tiklanadi.'),
         el('p', {}, "Ball teng bo'lsa, shu natijaga oldin yetgan yuqori turadi."))),
@@ -291,11 +329,11 @@ function screen(s) {
   const people = el('p', { class: 'muted', style: 'text-align:center' }, `${s.participants} kishi qatnashyapti`);
   if (!s.subscribed) {
     return [prizeStage(c, chipClock(c.endsAt)),
-      page(true, gate(s.channels), ad, racers(s.top, c), info(c), people),
+      page(true, gate(s.channels), ad, standings(s.top, c), info(c), people),
       bar(el('button', { type: 'button', class: 'hot', onclick: check }, icon('check'), 'Obunani tekshirish'))];
   }
   return [prizeStage(c, chipClock(c.endsAt)),
-    page(true, standing(s), ad, racers(s.top, c, s.me.banned ? null : s.me), info(c), people),
+    page(true, standing(s), ad, standings(s.top, c, s.me.banned ? null : s.me), info(c), people),
     bar(el('button', { type: 'button', class: 'hot', onclick: action(() => share(s)) }, icon('send'), "Do'st taklif qilish"),
       el('button', { type: 'button', class: 'square', 'aria-label': 'Havolani nusxalash', onclick: () => copyLink(s.link) }, icon('copy')))];
 }

@@ -678,8 +678,9 @@ test('har bir o\'rinning o\'z sharti: bajarmagan odam pastroq sovrin oladi, sovr
   assert.deepEqual(await at(10), [1, 2, { place: 1, need: 2 }]); // 1-o'rinda, lekin sharti yo'q
   assert.deepEqual(await at(20), [2, 3, { place: 2, need: 3 }]); // 4 ballda 2-sovrin egasi oldin yetgan
   assert.deepEqual(await at(30), [3, null, { place: 3, need: 2 }]);
-  await start(10); assert.match(said(10).at(-1), /2-o‘rin<\/b> sovrini sizda/);
-  await start(30); assert.match(said(30).at(-1), /yana <b>2<\/b> ta do‘st kerak/);
+  await start(10); assert.match(said(10).at(-1), /O‘rningiz: <b>2<\/b>\nHozir sovrin sizda/);
+  await start(30); assert.match(said(30).at(-1), /<b>3-o‘ringacha<\/b> yana <b>2<\/b> ta do‘st kerak/); await press(30, 'top');
+  assert.match(tg.sent.at(-1).text, /🥈 U10: <b>4<\/b>\n🥉 U20: <b>2<\/b>\nU30 \(siz\): 3-o‘ringacha 2 ta do‘st/);
   await finish();
   assert.match(results()[0].text, /🥈.*U10.*AirPods.*🥉.*U20.*Kitob/s);
   assert.doesNotMatch(results()[0].text, /🥇|U30/);
