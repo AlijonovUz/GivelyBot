@@ -87,7 +87,7 @@ const SHORT = 5;
 function racers(top, { prizes, minimums }, me = null, final = false) {
   // Sovrinli o'rinda sovrin nomi, qolganlarda sovringacha qolgan masofa turadi.
   const note = ({ award, next }, rank) => {
-    if (!award) return next && `Sovringacha ${next.need} ta do'st`;
+    if (!award) return next && `${next.place}-o'rin sovrinigacha ${next.need} ta do'st`;
     const prize = prizes[award - 1];
     return award === rank ? prize || "Sovrinli o'rin" : `${award}-o'rin sovrini${prize ? `: ${prize}` : ''}`;
   };
@@ -100,9 +100,11 @@ function racers(top, { prizes, minimums }, me = null, final = false) {
     note: final ? u.prize || "Sovrinli o'rin" : note(u, i + 1),
     score: u.score,
   }));
-  // Egasi yo'q sovrinlar ham ko'rinsin.
-  for (let i = top.length; !final && i < Math.min(prizes.length, SHORT); i++) {
-    rows.push({ kind: 'free', left: badge(i + 1), name: prizes[i] || `${i + 1}-o'rin`, note: `${i + 1}-o'rin hali bo'sh.${minimums[i] ? ` Kamida ${minimums[i]} ta do'st.` : ''}` });
+  // Egasi yo'q sovrinlar ham ko'rinsin: shart tufayli 1-o'rin sovrini ham bo'sh turishi mumkin.
+  const taken = new Set(top.map((u) => u.award));
+  for (let i = 0; !final && top.length < SHORT && i < Math.min(prizes.length, SHORT); i++) {
+    if (taken.has(i + 1)) continue;
+    rows.push({ kind: 'free', left: badge(i + 1), name: prizes[i] || `${i + 1}-o'rin`, note: `Hali egasi yo'q.${minimums[i] ? ` Kamida ${minimums[i]} ta do'st kerak.` : ''}` });
   }
   if (me && !top.some((u) => u.me)) {
     rows.push({
@@ -124,13 +126,14 @@ function racers(top, { prizes, minimums }, me = null, final = false) {
     && el('p', { class: 'muted', style: 'text-align:center' }, "Kamida 1 ta do'st taklif qilganlar shu yerda chiqadi.");
 
   const mine = rows.findIndex((r) => r.mine);
-  const cut = !final && !showAll && rows.length > SHORT;
+  const long = !final && rows.filter((r) => r.kind !== 'free').length > SHORT;
+  const cut = long && !showAll;
   const visible = !cut ? rows : mine >= SHORT ? [...rows.slice(0, SHORT - 1), rows[mine]] : rows.slice(0, SHORT);
   return [
     title,
     el('ol', { class: 'racers' }, visible.map(racer)),
     hint,
-    !final && rows.length > SHORT && el('button', {
+    long && el('button', {
       type: 'button', class: 'plain', 'aria-expanded': String(showAll), onclick: () => { showAll = !showAll; render(last); },
     }, showAll ? "Qisqa ko'rinish" : "TOP 10 ni ko'rish"),
   ];
@@ -168,7 +171,7 @@ function standing(s) {
       el('p', { class: 'muted' }, 'Admin sizni reytingdan chetlatgan.'));
   }
   const left = next?.need ?? 1;
-  const status = award ? (award === rank ? 'sovrin sizda' : `${award}-o'rin sovrini sizda`) : `sovringacha ${left} ta do'st`;
+  const status = award ? (award === rank ? 'sovrin sizda' : `${award}-o'rin sovrini sizda`) : `${next?.place ?? 1}-o'rin sovrinigacha ${left} ta do'st`;
   return el('section', { class: 'card' },
     el('div', { class: 'mine-head' },
       el('h2', {}, rank ? `Siz ${rank}-o'rindasiz` : "Hali o'rningiz yo'q"),

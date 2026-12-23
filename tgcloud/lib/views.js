@@ -79,13 +79,13 @@ export async function homeView(userId, refId = null) {
   const waiting = await countPending(contest.id, userId);
   const top = await getTop(contest.id, contest.winners_count);
   const prize = awards(top, contest).get(userId);
-  const need = !prize && !participant.banned && toPrize(top, contest, userId, participant.score)?.need;
+  const need = !prize && !participant.banned && toPrize(top, contest, userId, participant.score);
   const text = [
     refNote,
     `🎁 <b>${esc(contest.title)}</b>`,
     `<b>Sovrinlar</b>\n${prizeLines(contest.prizes, contest.minimums)}`,
     `<b>Natijangiz</b>\nTaklif qilgan do'stlaringiz: <b>${participant.score}</b>\nO'rningiz: <b>${rank ?? "hali yo'q"}</b>`
-      + (prize ? `\nHozir <b>${prize}-o'rin</b> sovrini sizda.` : need ? `\nSovringacha yana <b>${need}</b> ta do'st kerak.` : '')
+      + (prize ? `\nHozir <b>${prize}-o'rin</b> sovrini sizda.` : need ? `\n<b>${need.place}-o'rin</b> sovrinigacha yana <b>${need.need}</b> ta do'st kerak.` : '')
       + (waiting ? `\nObunani tugatmagan do'stlar: ${waiting}` : ''),
     `<b>Taklif havolangiz</b>\n<code>${esc(link)}</code>`,
     `Tugaydi: <b>${formatTime(contest.ends_at)}</b>`,
